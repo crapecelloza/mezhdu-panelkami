@@ -1,3 +1,5 @@
+const cars=[["велосипед",2000],["ваз-2109",45000],["ваз-2114",85000],["лада приора",180000],["лада гранта",350000],["toyota camry",900000]];
+const homes=[["своя комната",25000],["студия",120000],["однушка",350000],["двушка",750000],["частный дом",1500000]];
 const jobs=["грузчик","дворник","курьер","продавец","мойщик","бариста","охранник","водитель","механик","электрик","повар","мастер","логист","управляющий","директор"];
 const events=["помог соседу донести шкаф","нашёл покупателя на старый телефон","прибрался во дворе","подвернулась подработка","починил соседский звонок","помог с переездом","нашёл потерянные ключи","выгулял соседскую собаку","покрасил лавочку","разобрал старый гараж","доставил продукты бабушке","выиграл дворовый турнир","помог завести машину","собрал макулатуру","починил велосипед","подменил продавца","развесил объявления","помог на субботнике","нашёл заказ на ремонт","собрал мебель","помог открыть ярмарку","убрал снег","полил цветы у подъезда","сдал старый металл","помог организовать концерт","снял фото для магазина","помог с компьютером","принёс корм в приют","помог на складе","организовал дворовый праздник"];
 const businesses=[["кофейный автомат",10000,500],["шаурмичная",50000,3000],["автомойка",150000,10000]];
@@ -5,14 +7,6 @@ const goods=[["наушники",600],["кроссовки",1200],["телефо
 const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
 const keyboard={keyboard:[["движ","заработок","барахолка"],["хата","гараж","карман"],["бизнес","профессии"],["мой персонаж","бонус","топ"],["настройки"]],resize_keyboard:true};
 export default {async fetch(req,env){
-if(new URL(req.url).pathname==="/setup"){
-if(req.method==="GET")return new Response('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><h2>Подключение Telegram</h2><form method="post"><input type="password" name="key" placeholder="SETUP_KEY" required><button>Подключить</button></form>',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
-if(req.method!=="POST"||!env.SETUP_KEY)return new Response("Forbidden",{status:403});
-const form=await req.formData();if(form.get("key")!==env.SETUP_KEY)return new Response("Forbidden",{status:403});
-if(!env.BOT_TOKEN||! /^[A-Za-z0-9_-]{1,256}$/.test(env.WEBHOOK_SECRET||""))return new Response("Check BOT_TOKEN and WEBHOOK_SECRET",{status:400});
-const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:new URL("/",req.url).href,secret_token:env.WEBHOOK_SECRET})});
-const result=await res.json();return new Response(result.ok?"Webhook connected. Delete SETUP_KEY in Cloudflare.":"Telegram rejected setup. Check token and settings.",{status:result.ok?200:400,headers:{"Cache-Control":"no-store"}});
-}
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
 try{
@@ -40,12 +34,12 @@ case "движ":{const n=Math.floor(Math.random()*events.length);const e=[100+(n
 case "бонус":{const r=await db.prepare("UPDATE players SET money=money+1000,last_bonus=? WHERE id=? AND last_bonus<=?").bind(now,id,now-86400).run();text=r.meta.changes?"ежедневный бонус: 1 000 ₽":"бонус уже получен.";break;}
 case "карман":text="💸 наличные: "+rub(p.money)+"\nуважение: "+p.respect+"\nопыт: "+p.xp;break;
 case "барахолка":{const {results}=await db.prepare("SELECT kind,qty FROM goods WHERE id=?").bind(id).all();text="районная барахолка\n\nвелосипед — 2 000 ₽ /bike\nкомната — 25 000 ₽ /room\nваз-2109 — 45 000 ₽ /car\\n\\nтовары дня";text+="\n"+goods.map((g,i)=>g[0]+" — "+rub(quote(i,Math.floor(now/86400)))+" (у тебя "+(results.find(x=>x.kind===i)?.qty||0)+") /buy"+(i+1)+" /sell"+(i+1)).join("\n");break;}
-case "хата":text="твоя хата: "+p.home+"\nкупить комнату: /room (25 000 ₽)";break;
-case "гараж":text="транспорт: "+p.car+"\nвелосипед: /bike\nваз-2109: /car";break;
-case "/bike":case "/car":{const bike=cmd==="/bike",car=bike?"велосипед":"ваз-2109",price=bike?2000:45000;const r=await db.prepare("UPDATE players SET money=money-?,car=? WHERE id=? AND money>=? AND (car='нет' OR (car='велосипед' AND ?='ваз-2109'))").bind(price,car,id,price,car).run();text=r.meta.changes?"теперь у тебя "+car:"не хватает денег или транспорт уже есть.";break;}
-case "/room":{const r=await db.prepare("UPDATE players SET money=money-25000,home='своя комната' WHERE id=? AND money>=25000 AND home!='своя комната'").bind(id).run();text=r.meta.changes?"теперь у тебя своя комната.":"не хватает денег или комната уже куплена.";break;}
+case "хата":text="🏠 твоя хата: "+p.home+"\n\n"+homes.map((v,i)=>v[0]+" — "+rub(v[1])+" /home"+(i+1)).join("\n")+"\nпродать: /sellhome";break;
+case "гараж":text="🚘 транспорт: "+p.car+"\n\n"+cars.map((v,i)=>v[0]+" — "+rub(v[1])+" /auto"+(i+1)).join("\n")+"\nпродать: /sellcar";break;
+case "/bike":case "/car":case "/room":case "/auto1":case "/auto2":case "/auto3":case "/auto4":case "/auto5":case "/auto6":case "/home1":case "/home2":case "/home3":case "/home4":case "/home5":{const home=cmd==="/room"||cmd.startsWith("/home"),items=home?homes:cars,field=home?"home":"car",empty=home?"комната у бабушки":"нет",k=cmd==="/bike"||cmd==="/room"?0:cmd==="/car"?1:Number(cmd.slice(-1))-1,v=items[k],old=items.find(x=>x[0]===p[field]),credit=old?Math.floor(old[1]*0.7):0,cost=v[1]-credit;if(p[field]===v[0]){text="у тебя уже есть это имущество";break;}const r=await db.prepare("UPDATE players SET money=money-?, "+field+"=? WHERE id=? AND money>=? AND "+field+"=?").bind(cost,v[0],id,Math.max(0,cost),p[field]).run();text=r.meta.changes?"теперь у тебя: "+v[0]+"\nзачёт старого имущества: "+rub(credit):"не хватает денег или имущество изменилось";break;}
+case "/sellhome":case "/sellcar":{const home=cmd==="/sellhome",field=home?"home":"car",empty=home?"комната у бабушки":"нет",old=(home?homes:cars).find(x=>x[0]===p[field]);if(!old){text="продавать нечего";break;}const pay=Math.floor(old[1]*0.7);const r=await db.prepare("UPDATE players SET money=money+?, "+field+"=? WHERE id=? AND "+field+"=?").bind(pay,empty,id,p[field]).run();text=r.meta.changes?"продано за "+rub(pay):"имущество уже изменилось";break;}
 case "топ":{const {results}=await db.prepare("SELECT name,money FROM players ORDER BY money DESC,id LIMIT 10").all();text="🏆 богатейшие на районе\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+rub(v.money)).join("\n");break;}
-case "настройки":text="между панельками v0.2\nObsidian Software Works © 2026";break;
+case "настройки":text="между панельками v0.3\nObsidian Software Works © 2026";break;
 default:return new Response("OK");
 }
 const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup:keyboard})});
