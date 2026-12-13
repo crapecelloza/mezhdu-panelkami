@@ -1,0 +1,12 @@
+{
+  "name": "mezhdu-panelkami",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "panelki-db",
+      "database_id": "9d55fcf3-5c5d-46a3-8d9e-281c7352fb6e"
+    }
+  ]
+}
