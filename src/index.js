@@ -1,5 +1,13 @@
 const keyboard={keyboard:[["движ","заработок","барахолка"],["хата","гараж","карман"],["мой персонаж","бонус","топ"],["настройки"]],resize_keyboard:true};
 export default {async fetch(req,env){
+if(new URL(req.url).pathname==="/setup"){
+if(req.method==="GET")return new Response('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><h2>Подключение Telegram</h2><form method="post"><input type="password" name="key" placeholder="SETUP_KEY" required><button>Подключить</button></form>',{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
+if(req.method!=="POST"||!env.SETUP_KEY)return new Response("Forbidden",{status:403});
+const form=await req.formData();if(form.get("key")!==env.SETUP_KEY)return new Response("Forbidden",{status:403});
+if(!env.BOT_TOKEN||! /^[A-Za-z0-9_-]{1,256}$/.test(env.WEBHOOK_SECRET||""))return new Response("Check BOT_TOKEN and WEBHOOK_SECRET",{status:400});
+const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setWebhook",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:new URL("/",req.url).href,secret_token:env.WEBHOOK_SECRET})});
+const result=await res.json();return new Response(result.ok?"Webhook connected. Delete SETUP_KEY in Cloudflare.":"Telegram rejected setup. Check token and settings.",{status:result.ok?200:400,headers:{"Cache-Control":"no-store"}});
+}
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
 try{
