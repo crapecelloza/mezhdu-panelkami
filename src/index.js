@@ -5,7 +5,7 @@ const events=["помог соседу донести шкаф","нашёл по
 const businesses=[["кофейный автомат",10000,500],["шаурмичная",50000,3000],["автомойка",150000,10000]];
 const goods=[["наушники",600],["кроссовки",1200],["телефон",3000]];
 const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
-const keyboard={keyboard:[["движ","заработок","барахолка"],["хата","гараж","карман"],["бизнес","профессии"],["мой персонаж","бонус","топ"],["настройки"]],resize_keyboard:true};
+const keyboard={keyboard:[["движ","заработок","барахолка"],["хата","гараж","карман"],["бизнес","профессии"],["мой персонаж","бонус","топ"],["соседи","настройки"]],resize_keyboard:true};
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
@@ -21,7 +21,17 @@ if(!once.meta.changes)return new Response("OK");
 const p=await db.prepare("SELECT * FROM players WHERE id=?").bind(id).first();
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
 let text;
-switch(cmd){
+if(m.chat.type==="private" && /^\/pay \d+ \d+$/.test(cmd)){
+const [,target,amount]=cmd.split(" "),to=Number(target),sum=Number(amount);
+if(!Number.isSafeInteger(to)||!Number.isSafeInteger(sum)||sum<1||sum>1000000||to===id){text="неверная сумма или ID";}
+else{const a=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=? AND EXISTS (SELECT 1 FROM players WHERE id=?)").bind(sum,id,sum,to),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(sum,to)]);text=a[0].meta.changes?"переведено: "+rub(sum):"игрок не найден или не хватает денег";}
+}else if(m.chat.type==="private" && /^\/player \d+$/.test(cmd)){
+const other=await db.prepare("SELECT id,name,xp,respect FROM players WHERE id=?").bind(Number(cmd.split(" ")[1])).first();text=other?other.name+"\nID: "+other.id+"\nуровень: "+(1+Math.floor(other.xp/100))+"\nуважение: "+other.respect:"игрок не найден";
+}else switch(cmd){
+case "соседи":text="свои люди\n\nтвой игровой ID: "+id+"\nнайти игрока: /player ID\nперевести деньги: /pay ID сумма\n\nпереводы доступны только в личном чате с ботом.\nрейтинг уважения: /respect\nрейтинг состояния: /wealth";break;
+case "/respect":{const {results}=await db.prepare("SELECT name,respect FROM players ORDER BY respect DESC,id LIMIT 10").all();text="уважаемые люди района\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+v.respect).join("\n");break;}
+case "/wealth":{const priceCase=(field,items)=>"CASE "+field+" "+items.map(v=>"WHEN '"+v[0]+"' THEN "+Math.floor(v[1]*0.7)).join(" ")+" ELSE 0 END";const {results}=await db.prepare("SELECT name,money+("+priceCase("home",homes)+")+("+priceCase("car",cars)+") AS wealth FROM players ORDER BY wealth DESC,id LIMIT 10").all();text="состояние игроков (деньги и имущество)\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+rub(v.wealth)).join("\n");break;}
+
 case "профессии":text="карьерная лестница\n\n"+jobs.map((j,i)=>(p.xp>=i*100?"✓ ":"🔒 ")+(i+1)+". "+j+" — "+(i*100)+" опыта").join("\n");break;
 case "бизнес":{const b=await db.prepare("SELECT * FROM business WHERE id=?").bind(id).first();text="бизнес на районе\n\n"+businesses.map((v,i)=>v[0]+" — "+rub(v[1])+", "+rub(v[2])+"/сутки /biz"+(i+1)).join("\n")+(b?"\n\nтвой бизнес: "+businesses[b.kind][0]+"\nзабрать доход: /collect":"");break;}
 case "/biz1":case "/biz2":case "/biz3":{const k=Number(cmd.slice(-1))-1,v=businesses[k];const a=await db.batch([db.prepare("INSERT OR IGNORE INTO business(id,kind,claimed) SELECT id,?,? FROM players WHERE id=? AND money>=?").bind(k,now,id,v[1]),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(v[1],id)]);text=a[0].meta.changes?"открыт бизнес: "+v[0]:"не хватает денег или бизнес уже есть";break;}
@@ -39,7 +49,7 @@ case "гараж":text="🚘 транспорт: "+p.car+"\n\n"+cars.map((v,i)=>
 case "/bike":case "/car":case "/room":case "/auto1":case "/auto2":case "/auto3":case "/auto4":case "/auto5":case "/auto6":case "/home1":case "/home2":case "/home3":case "/home4":case "/home5":{const home=cmd==="/room"||cmd.startsWith("/home"),items=home?homes:cars,field=home?"home":"car",empty=home?"комната у бабушки":"нет",k=cmd==="/bike"||cmd==="/room"?0:cmd==="/car"?1:Number(cmd.slice(-1))-1,v=items[k],old=items.find(x=>x[0]===p[field]),credit=old?Math.floor(old[1]*0.7):0,cost=v[1]-credit;if(p[field]===v[0]){text="у тебя уже есть это имущество";break;}const r=await db.prepare("UPDATE players SET money=money-?, "+field+"=? WHERE id=? AND money>=? AND "+field+"=?").bind(cost,v[0],id,Math.max(0,cost),p[field]).run();text=r.meta.changes?"теперь у тебя: "+v[0]+"\nзачёт старого имущества: "+rub(credit):"не хватает денег или имущество изменилось";break;}
 case "/sellhome":case "/sellcar":{const home=cmd==="/sellhome",field=home?"home":"car",empty=home?"комната у бабушки":"нет",old=(home?homes:cars).find(x=>x[0]===p[field]);if(!old){text="продавать нечего";break;}const pay=Math.floor(old[1]*0.7);const r=await db.prepare("UPDATE players SET money=money+?, "+field+"=? WHERE id=? AND "+field+"=?").bind(pay,empty,id,p[field]).run();text=r.meta.changes?"продано за "+rub(pay):"имущество уже изменилось";break;}
 case "топ":{const {results}=await db.prepare("SELECT name,money FROM players ORDER BY money DESC,id LIMIT 10").all();text="🏆 богатейшие на районе\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+rub(v.money)).join("\n");break;}
-case "настройки":text="между панельками v0.3\nObsidian Software Works © 2026";break;
+case "настройки":text="между панельками v0.4\nObsidian Software Works © 2026";break;
 default:return new Response("OK");
 }
 const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup:keyboard})});
