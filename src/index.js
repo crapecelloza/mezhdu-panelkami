@@ -8,7 +8,7 @@ const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
 const icons={"персонаж":"👤","город":"🏙","имущество":"🏠","финансы":"💰","общение":"🤝","настройки":"⚙️","мой персонаж":"👤","паспорт":"📕","самочувствие":"❤️","еда":"🍲","сон":"🛏","карта":"🗺","где я":"📍","заработок":"💼","профессии":"📋","движ":"🎲","развернуться":"↩️","отменить маршрут":"🛑","хата":"🏠","гараж":"🚗","барахолка":"🛒","карман":"💵","банк":"🏦","бизнес":"🏪","бонус":"🎁","соседи":"👥","топ":"🏆","рейтинг уважения":"⭐","рейтинг состояния":"💎","об игре":"ℹ️","помощь":"❓","назад":"⬅️"};
 const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
 const mainKeyboard={keyboard:[["💼 Заработок","🛍 Магазин"],["💰 Финансы","👤 Персонаж"],["🎮 Досуг","🤝 Общение"]],resize_keyboard:true};
-const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь","🐞 Сообщить об ошибке"],["📅 Активность"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"],["🤝 Пригласить друга"]]};
+const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь","🐞 Сообщить об ошибке"],["📅 Активность","❤️ Здоровье"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"],["🤝 Пригласить друга"]]};
 const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ Назад"]],resize_keyboard:true}:mainKeyboard;
 const actionKeys=(rows,back="назад")=>({keyboard:[...rows.filter(row=>row.length),["⬅️ "+back]],resize_keyboard:true});
 const formatMessage=value=>String(value??"").replace(/\r\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
@@ -94,6 +94,21 @@ const t={place:nowPlace,destination:null};
 const w={food:100,energy:100,health:100,sleep_until:0};
 const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
+await db.prepare("CREATE TABLE IF NOT EXISTS game_health(id INTEGER PRIMARY KEY,illness INTEGER DEFAULT -1,until_at INTEGER DEFAULT 0,next_check INTEGER NOT NULL)").run();
+const illnesses=[["Простуда",3600],["Грипп",7200],["Мигрень",1800],["Расстройство желудка",2700],["Бронхит",10800]];
+if(m.chat.type==="private"){
+await db.prepare("INSERT OR IGNORE INTO game_health(id,next_check) VALUES (?,?)").bind(id,now+86400).run();
+const h=await db.prepare("SELECT * FROM game_health WHERE id=?").bind(id).first();
+if(h.next_check<=now&&h.until_at<=now){const k=Math.random()<.2?Math.floor(Math.random()*illnesses.length):-1;const a=await db.prepare("UPDATE game_health SET illness=?,until_at=?,next_check=? WHERE id=? AND next_check=? AND until_at<=?").bind(k,k<0?0:now+illnesses[k][1],now+86400,id,h.next_check,now).run();if(a.meta.changes&&k>=0)await send("🏥 Персонаж заболел: "+illnesses[k][0]+". Открой Персонаж → Здоровье.");}
+}
+if(m.chat.type==="private"&&["здоровье","лечиться"].includes(cmd)){
+const h=await db.prepare("SELECT * FROM game_health WHERE id=?").bind(id).first(),sick=h.illness>=0&&h.until_at>now;
+let msg;
+if(cmd==="здоровье")msg=sick?"🏥 Болезнь: "+illnesses[h.illness][0]+"\nДо восстановления: "+remaining(h.until_at-now)+"\nДоход от обычной работы снижен на 25%.":"❤️ Персонаж здоров.";
+else if(!sick)msg="Лечение не требуется.";
+else{const policy=await db.prepare("SELECT 1 FROM documents WHERE id=? AND kind=3").bind(id).first(),cost=policy?0:500;const [a]=await db.batch([db.prepare("UPDATE game_health SET illness=-1,until_at=0 WHERE id=? AND until_at=? AND illness>=0 AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=?)").bind(id,h.until_at,id,cost),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(cost,id)]);msg=a.meta.changes?"Игровое лечение завершено. Стоимость: "+rub(cost):"Недостаточно денег или состояние изменилось.";}
+await send(msg,actionKeys([["Лечиться","Здоровье"],["Поликлиника"]],"к персонажу"));return new Response("OK");}
+
 await db.prepare("CREATE TABLE IF NOT EXISTS activity_rewards(id INTEGER PRIMARY KEY,day INTEGER DEFAULT -2,streak INTEGER DEFAULT 0,week INTEGER DEFAULT -1)").run();
 if(m.chat.type==="private"&&["активность","награда дня","награда недели"].includes(cmd)){
 const day=Math.floor(now/86400),week=Math.floor((now+259200)/604800);
@@ -229,7 +244,8 @@ if(e?.finish){if(e.finish>now){await send("⏳ старая смена ещё и
 await db.prepare("INSERT OR IGNORE INTO chosen_jobs(id,job) VALUES (?,0)").bind(id).run();
 const chosen=await db.prepare("SELECT * FROM chosen_jobs WHERE id=?").bind(id).first();
 if(chosen.job<0){await send("Ты без работы. Выбери вакансию.",actionKeys([["Вакансии"]],"назад"));return new Response("OK");}
-const rank=chosen.job,pay=350+rank*140;
+const health=await db.prepare("SELECT until_at FROM game_health WHERE id=?").bind(id).first();
+const rank=chosen.job,pay=Math.floor((350+rank*140)*(health?.until_at>now ? .75 : 1));
 keyboard=actionKeys([["Заработок"],["Вакансии","Моя работа"]],"назад");
 const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("UPDATE chosen_jobs SET shifts=shifts+1 WHERE id=? AND changes()=1").bind(id),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
 await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub(pay)+"\n⭐ опыт +10":"⏳ следующая подработка через "+remaining(Math.max(0,p.last_work+300-now)),keyboard);return new Response("OK");}
@@ -309,7 +325,7 @@ else if(cmd==="полиция"){keyboard=actionKeys([["Проверка доку
 else if(cmd==="проверка документов"){const [a]=await db.batch([db.prepare("UPDATE civic SET inspection=?,fine=fine+? WHERE id=? AND inspection<=?").bind(now,car&&c.registered_car!==p.car?500:0,id,now-86400)]);text=a.meta.changes?(car&&c.registered_car!==p.car?"Игровой штраф 500 ₽ за отсутствие регистрации.":"Документы проверены. Нарушений нет."):"Проверка доступна раз в сутки.";}
 else if(cmd==="оплатить штраф"){if(await db.prepare("SELECT 1 FROM appeals WHERE id=?").bind(id).first()){await send("Сначала дождись решения суда.",actionKeys([["Решение суда"]],"к госслужбам"));return new Response("OK");}const [a]=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=? AND ?>0 AND EXISTS(SELECT 1 FROM civic WHERE id=? AND fine=?) AND NOT EXISTS(SELECT 1 FROM appeals WHERE id=?)").bind(c.fine,id,c.fine,c.fine,id,c.fine,id),db.prepare("UPDATE civic SET fine=0 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Штраф оплачен.":"Нет штрафа или недостаточно денег.";}
 else if(cmd==="налоговая"){text="🏢 Налоговая\nИНН: "+(has(0)?"оформлен":"не оформлен")+"\nНалоги пока не начисляются.";keyboard=actionKeys([["Документы","Госслужбы"]],"к госслужбам");}
-else if(cmd==="поликлиника"){keyboard=actionKeys([["Пройти осмотр"],["Госслужбы"]],"к госслужбам");text="🏥 Поликлиника\nПолис: "+(has(3)?"есть":"нет")+"\nБесплатный профилактический осмотр раз в сутки с полисом: +5 опыта.";}
+else if(cmd==="поликлиника"){keyboard=actionKeys([["Пройти осмотр"],["Здоровье","Лечиться"],["Госслужбы"]],"к госслужбам");text="🏥 Поликлиника\nПолис: "+(has(3)?"есть":"нет")+"\nБесплатный профилактический осмотр раз в сутки с полисом: +5 опыта.";}
 else if(cmd==="пройти осмотр"){if(!has(3))text="Сначала оформи игровой медицинский полис.";else{const [a]=await db.batch([db.prepare("UPDATE civic SET checkup=? WHERE id=? AND checkup<=?").bind(now,id,now-86400),db.prepare("UPDATE players SET xp=xp+5 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Осмотр пройден. +5 опыта.":"Осмотр уже пройден."}}
 else if(cmd==="страхование"){keyboard=actionKeys([["Оформить страховку"],["Госслужбы"]],"к госслужбам");text="🛡 Страхование\n"+(c.insurance>now?"Полис активен: "+remaining(c.insurance-now):"Полис не оформлен")+"\nСтоимость: 1000 ₽ на 7 суток. Полис покрывает 70% расходов на ремонт автомобиля и жилья в соответствующих случайных событиях.";}
 else{const [a]=await db.batch([db.prepare("UPDATE civic SET insurance=? WHERE id=? AND insurance<=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=1000)").bind(now+604800,id,now,id),db.prepare("UPDATE players SET money=money-1000 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Игровой полис оформлен.":"Полис уже действует или недостаточно денег.";}
