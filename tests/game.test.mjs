@@ -6,7 +6,8 @@ const source=readFileSync(new URL('../src/index.js',import.meta.url),'utf8');
 function setup(){
  const sqlite=new DatabaseSync(':memory:');
  const messages=[];
- const db={prepare(sql){const stmt=sqlite.prepare(sql);let args=[];const q={bind(...v){args=v;return q},async run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}};return q},async batch(queries){sqlite.exec('BEGIN');try{const results=[];for(const q of queries)results.push(await q.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}}};
+ let queue=Promise.resolve();
+ const db={prepare(sql){const stmt=sqlite.prepare(sql);let args=[];const q={bind(...v){args=v;return q},run(){return {meta:{changes:Number(stmt.run(...args).changes)}}},async first(){return stmt.get(...args)??null},async all(){return {results:stmt.all(...args)}}};return q},async batch(queries){const task=queue.then(async()=>{sqlite.exec('BEGIN');try{const results=[];for(const q of queries)results.push(q.run());sqlite.exec('COMMIT');return results}catch(e){sqlite.exec('ROLLBACK');throw e}});queue=task.catch(()=>{});return task}};
  const worker=new Function('fetch',source.replace('export default','return'))(async(url,options)=>{assert.match(url,/api\.telegram\.org/);messages.push(JSON.parse(options.body));return {ok:true,status:200}});
  const env={DB:db,BOT_TOKEN:'fake',WEBHOOK_SECRET:'test',ADMIN_ID:'99'};
  let seq=0;
@@ -40,3 +41,6 @@ test('duplicate transfer update cannot debit twice',async()=>{const {send,player
 
 test('bug reports are private to administrator and rate limited',async()=>{const {send,sqlite}=setup();await send(1,'Артём Соколов');await send(99,'Иван Петров');await send(1,'/bug Проверка сообщения об ошибке');await send(1,'/bug Повторное сообщение об ошибке');assert.equal(sqlite.prepare('SELECT count(*) n FROM beta_reports').get().n,1);assert.match(await send(1,'/bugs'),/Нет доступа/);assert.match(await send(99,'/bugs'),/Проверка сообщения об ошибке/)});
 test('multiple players cannot spend another player balance',async()=>{const {send,player}=setup();for(let i=1;i<=5;i++)await send(i,'Артём Соколов');for(let i=2;i<=5;i++)await send(i,'/pay 1 500');assert.equal(player(1).money,3500);for(let i=2;i<=5;i++){assert.equal(player(i).money,1000);await send(i,'/pay 1 1500');assert.equal(player(i).money,1000)}assert.equal(Array.from({length:5},(_,i)=>player(i+1).money).reduce((a,b)=>a+b,0),7500)});
+
+test('concurrent salary requests pay only once',async()=>{const {send,player}=setup();await send(1,'Артём Соколов');await Promise.all(Array.from({length:20},()=>send(1,'Заработок')));assert.equal(player(1).money,1850);assert.equal(player(1).xp,10)});
+test('concurrent transfers cannot overdraw balance',async()=>{const {send,player}=setup();await send(1,'Артём Соколов');await send(2,'Иван Петров');await Promise.all(Array.from({length:20},()=>send(1,'/pay 2 500')));assert.equal(player(1).money,0);assert.equal(player(2).money,3000)});
