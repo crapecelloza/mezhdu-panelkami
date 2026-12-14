@@ -101,3 +101,26 @@ test('decorated menu buttons retain their parent keyboard and return to main',as
  assert.deepEqual(lastKeyboard(),social);
  assert.equal(player(1).money,1500);
 });
+
+test('hospital and ambulance do not charge or consume service when recovery is already near',async()=>{
+ const {send,player,sqlite}=setup();
+ await send(1,'Артём Соколов');
+ await send(1,'Здоровье');
+ const now=Math.floor(Date.now()/1000),near=now+300,far=now+3600;
+ sqlite.prepare('UPDATE game_health SET illness=0,until_at=?,next_check=? WHERE id=1').run(near,now+86400);
+ for(const cmd of ['Госпитализация','Скорая помощь']){
+   assert.match(await send(1,cmd),/Оплата не списана/);
+   assert.equal(player(1).money,1500);
+   assert.equal(sqlite.prepare('SELECT until_at FROM game_health WHERE id=1').get().until_at,near);
+ }
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM medical_services WHERE id=1 AND service='hospital'").get().n,0);
+ sqlite.prepare('UPDATE game_health SET until_at=? WHERE id=1').run(far);
+ await send(1,'Госпитализация');
+ assert.equal(player(1).money,1200);
+ const shortened=sqlite.prepare('SELECT until_at FROM game_health WHERE id=1').get().until_at;
+ assert.ok(shortened<far);
+ await send(1,'Скорая помощь');
+ assert.equal(player(1).money,1200);
+ assert.equal(sqlite.prepare('SELECT until_at FROM game_health WHERE id=1').get().until_at,shortened);
+ assert.equal(sqlite.prepare("SELECT count(*) n FROM medical_services WHERE id=1 AND service='hospital'").get().n,1);
+});
