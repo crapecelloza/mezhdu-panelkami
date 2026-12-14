@@ -253,3 +253,31 @@ test('garage pages account for trade-in and never spend on browsing',async()=>{
  await send(1,'⬅️ к автосалону');
  assert.ok(lastKeyboard().flat().includes('Авто 6'));
 });
+
+
+test('housing catalog shows affordable trade-ins and preserves balance until confirmation',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ assert.match(await send(1,'Хата'),/не хватает/);
+ assert.ok(!lastKeyboard().flat().some(v=>v.startsWith('Купить жильё')));
+ assert.ok(!lastKeyboard().flat().includes('Продать жильё'));
+ assert.equal(player(1).money,1500);
+ sqlite.exec("UPDATE players SET home='своя комната',money=102499 WHERE id=1");
+ await send(1,'Хата');
+ assert.ok(!lastKeyboard().flat().includes('Купить жильё студия'));
+ assert.ok(!lastKeyboard().flat().includes('Купить жильё своя комната'));
+ assert.ok(lastKeyboard().flat().includes('Продать жильё'));
+ sqlite.exec('UPDATE players SET money=102500 WHERE id=1');
+ await send(1,'Хата');
+ assert.ok(lastKeyboard().flat().includes('Купить жильё студия'));
+ assert.equal(player(1).money,102500);
+ await send(1,'Купить жильё студия');
+ assert.equal(player(1).money,102500);
+ await send(1,'Подтвердить жильё');
+ assert.equal(player(1).money,0);
+ assert.equal(player(1).home,'студия');
+ assert.match(await send(1,'Хата'),/возврат/);
+ assert.ok(lastKeyboard().flat().includes('Купить жильё своя комната'));
+ await send(1,'⬅️ в магазин');
+ assert.ok(lastKeyboard().flat().includes('🏠 Хата'));
+});
