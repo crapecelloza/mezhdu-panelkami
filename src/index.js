@@ -27,6 +27,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS achievement_claims(id INTEGER,kind 
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS estates(id INTEGER,kind INTEGER,claimed INTEGER NOT NULL,PRIMARY KEY(id,kind))"),db.prepare("CREATE TABLE IF NOT EXISTS rentals(id INTEGER PRIMARY KEY,home TEXT,claimed INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS weekly_work(id INTEGER,week INTEGER,works INTEGER DEFAULT 0,PRIMARY KEY(id,week))")]);
 await db.prepare("CREATE TABLE IF NOT EXISTS luxury(id INTEGER,kind INTEGER,PRIMARY KEY(id,kind))").run();
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS companies(id INTEGER,kind INTEGER,level INTEGER DEFAULT 1,staff INTEGER DEFAULT 0,claimed INTEGER NOT NULL,PRIMARY KEY(id,kind))"),db.prepare("CREATE TABLE IF NOT EXISTS corporations(id INTEGER PRIMARY KEY,name TEXT NOT NULL)")]);
+await db.prepare("CREATE TABLE IF NOT EXISTS car_confirm(id INTEGER PRIMARY KEY,kind INTEGER NOT NULL,oldcar TEXT NOT NULL,expires INTEGER NOT NULL)").run();
 const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
@@ -181,12 +182,19 @@ case "/award":[a]=await db.batch([db.prepare("UPDATE economy2 SET award=1 WHERE 
 case "/upgrade":[a]=await db.batch([db.prepare("UPDATE players SET money=money-10000 WHERE id=? AND money>=10000 AND EXISTS(SELECT 1 FROM business WHERE id=?) AND EXISTS(SELECT 1 FROM economy2 WHERE id=? AND upgraded=0)").bind(id,id,id),db.prepare("UPDATE economy2 SET upgraded=1 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Бизнес улучшен: доход +20%":"Нужен бизнес, 10 000 ₽ и отсутствие улучшения";break;
 }
 await send(text,keyboard);return new Response("OK");}
+if(cmd==="отмена покупки"){await db.prepare("DELETE FROM car_confirm WHERE id=?").bind(id).run();await send("Покупка отменена.",actionMenus["гараж"]);return new Response("OK");}
+if(cmd==="подтвердить покупку"){
+const pending=await db.prepare("SELECT * FROM car_confirm WHERE id=?").bind(id).first();
+if(!pending||pending.expires<now||pending.oldcar!==p.car||!cars[pending.kind]){await send("Подтверждение устарело. Выбери автомобиль заново.",actionMenus["гараж"]);return new Response("OK");}
+const v=cars[pending.kind],old=cars.find(x=>x[0]===p.car),cost=v[1]-(old?Math.floor(old[1]*.7):0);
+const [a]=await db.batch([db.prepare("DELETE FROM car_confirm WHERE id=? AND kind=? AND oldcar=? AND expires=? AND expires>=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND car=? AND money>=?)").bind(id,pending.kind,p.car,pending.expires,now,id,p.car,Math.max(0,cost)),db.prepare("UPDATE players SET money=money-?,car=? WHERE id=? AND changes()=1").bind(cost,v[0],id)]);
+await send(a.meta.changes?"✅ Куплено: "+v[0]:"Недостаточно денег или подтверждение устарело.",actionMenus["гараж"]);return new Response("OK");}
 if(/^\/(auto|biz|buy|sell)\d+$/.test(cmd)){
 const [,type,num]=cmd.match(/^\/(auto|biz|buy|sell)(\d+)$/),k=Number(num)-1;
 const items=type==="auto"?cars:type==="biz"?businesses:goods;
 if(!items[k]){await send("Нет такого товара.",keyboard);return new Response("OK");}
 const v=items[k];let a;
-if(type==="auto"){const old=cars.find(x=>x[0]===p.car),cost=v[1]-(old?Math.floor(old[1]*.7):0);if(p.car===v[0]){await send("Уже куплено.",keyboard);return new Response("OK");}a=await db.prepare("UPDATE players SET money=money-?,car=? WHERE id=? AND money>=? AND car=?").bind(cost,v[0],id,Math.max(0,cost),p.car).run();}
+if(type==="auto"){const old=cars.find(x=>x[0]===p.car),credit=old?Math.floor(old[1]*.7):0,cost=v[1]-credit;if(p.car===v[0]){await send("Уже куплено.",keyboard);return new Response("OK");}await db.prepare("INSERT INTO car_confirm(id,kind,oldcar,expires) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,oldcar=excluded.oldcar,expires=excluded.expires").bind(id,k,p.car,now+120).run();await send("🚘 "+v[0]+"\n\nЦена: "+rub(v[1])+"\nЗачёт старого транспорта: "+rub(credit)+"\n"+(cost>=0?"К оплате: "+rub(cost):"Возврат: "+rub(-cost))+"\nНаличные: "+rub(p.money)+"\n\nПодтверждение действует 2 минуты.",actionKeys([["Подтвердить покупку"],["Отмена покупки"]],"к автосалону"));return new Response("OK");}
 else if(type==="biz"){[a]=await db.batch([db.prepare("INSERT OR IGNORE INTO business(id,kind,claimed) SELECT id,?,? FROM players WHERE id=? AND money>=?").bind(k,now,id,v[1]),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(v[1],id)]);}
 else if(type==="buy"){const price=quote(k,Math.floor(now/86400));[a]=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=?").bind(price,id,price),db.prepare("INSERT INTO goods(id,kind,qty) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,kind) DO UPDATE SET qty=qty+1").bind(id,k)]);}
 else{[a]=await db.batch([db.prepare("UPDATE goods SET qty=qty-1 WHERE id=? AND kind=? AND qty>0").bind(id,k),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(Math.floor(quote(k,Math.floor(now/86400))*.9),id)]);}
