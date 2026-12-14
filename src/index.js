@@ -10,7 +10,7 @@ const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
 const mainKeyboard={keyboard:[["💼 заработок","🛍 магазин"],["💰 финансы","👤 персонаж"],["🎮 досуг","🤝 общение"]],resize_keyboard:true};
 const menus={"магазин":[["🛒 барахолка","🚗 гараж"],["🏠 хата","🎒 инвентарь"],["💎 роскошь"]],"финансы":[["🏪 бизнес","🏦 банк"],["📈 инвестиции","💳 кредит"],["🏢 недвижимость","🔑 аренда"],["🏭 компании","👑 корпорация"]],"персонаж":[["👤 мой персонаж","📕 паспорт"],["📋 задания","🏅 достижения"],["🎁 бонус","📊 статистика"]],"досуг":[["🏁 гонки","🎮 развлечения"],["💎 коллекция"]],"общение":[["🤝 семьи","🔨 рынок"],["🏆 топ","🏅 неделя"],["💰 капитал"]]};
 const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ назад"]],resize_keyboard:true}:mainKeyboard;
-const actionKeys=(rows)=>({keyboard:[...rows,["⬅️ назад"]],resize_keyboard:true});
+const actionKeys=(rows,back="назад")=>({keyboard:[...rows,["⬅️ "+back]],resize_keyboard:true});
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
@@ -47,6 +47,7 @@ await send("паспорт оформлен. добро пожаловать, "+
 const aliases={"забрать доход":"/collect","улучшить бизнес":"/upgrade","продать бизнес":"/sellbiz","получить награду":"/task","открыть контейнер":"/box","играть":"/casino","заезд":"/race","взять кредит":"/loan","погасить кредит":"/repay","вложить":"/invest","забрать вклад":"/cashout","награда за капитал":"/award","открыть счёт":"/openbank","продать машину":"/sellcar","продать жильё":"/sellhome"};
 if(Object.hasOwn(aliases,cmd))cmd=aliases[cmd];
 for(const [prefix,items,code] of [["купить авто ",cars,"auto"],["купить жильё ",homes,"home"],["открыть бизнес ",businesses,"biz"],["купить товар ",goods,"buy"],["продать товар ",goods,"sell"]]){if(cmd.startsWith(prefix)){const k=items.findIndex(v=>v[0]===cmd.slice(prefix.length));if(k>=0)cmd="/"+code+(k+1);}}
+const backTargets={"к автосалону":"гараж","в магазин":"магазин","в финансы":"финансы","к персонажу":"персонаж","в досуг":"досуг","в общение":"общение"};if(Object.hasOwn(backTargets,cmd))cmd=backTargets[cmd];
 if(cmd==="назад"){await send("главное меню",mainKeyboard);return new Response("OK");}
 if(Object.hasOwn(menus,cmd)){await send(cmd+" — выбери действие",menuKeyboard(cmd));return new Response("OK");}
 if(cmd==="помощь"){await send("выбирай разделы меню. передвижение не требуется. команды покупки и перевода указаны в соответствующих разделах.",menuKeyboard("настройки"));return new Response("OK");}
@@ -59,7 +60,7 @@ if(["/respect","/wealth"].includes(cmd)||/^\/(pay|player) /.test(cmd))keyboard=m
 if(/^\/(auto[1-6]|home[1-5]|buy[1-3]|sell[1-3]|bike|car|room|sellhome|sellcar)$/.test(cmd))keyboard=menuKeyboard("имущество");
 if(/^\/(biz[1-3]|collect)$/.test(cmd))keyboard=menuKeyboard("финансы");
 if(/^\/food[1-3]$/.test(cmd))keyboard=menuKeyboard("персонаж");
-const actionMenus={"гараж":actionKeys([["Авто 1","Авто 2","Авто 3"],["Авто 4","Авто 5","Авто 6"],["Продать машину"]]),"хата":actionKeys([...homes.map(v=>["Купить жильё "+v[0]]),["Продать жильё"]]),"бизнес":actionKeys([...businesses.map(v=>["Открыть бизнес "+v[0]]),["Забрать доход","Улучшить бизнес"],["Продать бизнес"]]),"барахолка":actionKeys(goods.map(v=>["Купить товар "+v[0],"Продать товар "+v[0]])),"задания":actionKeys([["Получить награду"]]),"развлечения":actionKeys([["Открыть контейнер","Играть"]]),"гонки":actionKeys([["Заезд"]]),"кредит":actionKeys([["Взять кредит","Погасить кредит"]]),"инвестиции":actionKeys([["Вложить","Забрать вклад"]]),"достижения":actionKeys([["Награда за капитал"],["Награды за прогресс"]])};
+const actionMenus={"гараж":actionKeys([["Авто 1","Авто 2","Авто 3"],["Авто 4","Авто 5","Авто 6"],["Продать машину"]],"в магазин"),"хата":actionKeys([...homes.map(v=>["Купить жильё "+v[0]]),["Продать жильё"]]),"бизнес":actionKeys([...businesses.map(v=>["Открыть бизнес "+v[0]]),["Забрать доход","Улучшить бизнес"],["Продать бизнес"]]),"барахолка":actionKeys(goods.map(v=>["Купить товар "+v[0],"Продать товар "+v[0]])),"задания":actionKeys([["Получить награду"]]),"развлечения":actionKeys([["Открыть контейнер","Играть"]]),"гонки":actionKeys([["Заезд"]]),"кредит":actionKeys([["Взять кредит","Погасить кредит"]]),"инвестиции":actionKeys([["Вложить","Забрать вклад"]]),"достижения":actionKeys([["Награда за капитал"],["Награды за прогресс"]])};
 if(actionMenus[cmd])keyboard=actionMenus[cmd];
 const name=passport.fullname;
 const p=await db.prepare("SELECT * FROM players WHERE id=?").bind(id).first();
@@ -90,7 +91,7 @@ const rank=Math.min(jobs.length-1,Math.floor(p.xp/100)),pay=350+rank*140;
 const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
 await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub(pay)+"\n⭐ опыт +10":"⏳ следующая подработка через "+remaining(Math.max(0,p.last_work+300-now)),keyboard);return new Response("OK");}
 let text;
-if(/^авто [1-6]$/.test(cmd)){const page=Number(cmd.slice(-1)),offset=(page-1)*9,items=cars.slice(offset,offset+9);keyboard=actionKeys([...items.map(v=>["Купить авто "+v[0]]),["Авто 1","Авто 2","Авто 3"],["Авто 4","Авто 5","Авто 6"],["Продать машину"]]);await send("🚘 Автосалон · "+page+"/6\n\n"+items.map(v=>v[0]+" — "+rub(v[1])).join("\n")+"\n\nВыбери автомобиль.",keyboard);return new Response("OK");}
+if(/^авто [1-6]$/.test(cmd)){const page=Number(cmd.slice(-1)),offset=(page-1)*9,items=cars.slice(offset,offset+9);keyboard=actionKeys([...items.map(v=>["Купить авто "+v[0]]),["Авто 1","Авто 2","Авто 3"],["Авто 4","Авто 5","Авто 6"],["Продать машину"]],"к автосалону");await send("🚘 Автосалон · "+page+"/6\n\n"+items.map(v=>v[0]+" — "+rub(v[1])).join("\n")+"\n\nВыбери автомобиль.",keyboard);return new Response("OK");}
 if(["компании","корпорация","доход компаний","создать корпорацию"].includes(cmd)||/^(купить компанию|улучшить компанию|нанять сотрудника) \d+$/.test(cmd)){
 const {results:owned}=await db.prepare("SELECT * FROM companies WHERE id=? ORDER BY kind").bind(id).all();
 const corp=await db.prepare("SELECT * FROM corporations WHERE id=?").bind(id).first();
