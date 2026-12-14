@@ -101,13 +101,18 @@ await db.prepare("INSERT OR IGNORE INTO game_health(id,next_check) VALUES (?,?)"
 const h=await db.prepare("SELECT * FROM game_health WHERE id=?").bind(id).first();
 if(h.next_check<=now&&h.until_at<=now){const k=Math.random()<.2?(Math.random()<.95?Math.floor(Math.random()*5):5+Math.floor(Math.random()*995)):-1;const a=await db.prepare("UPDATE game_health SET illness=?,until_at=?,next_check=? WHERE id=? AND next_check=? AND until_at<=?").bind(k,k<0?0:now+illnesses[k][1],now+86400,id,h.next_check,now).run();if(a.meta.changes&&k>=0)await send("🏥 Персонаж заболел: "+illnesses[k][0]+". Открой Персонаж → Здоровье.");}
 }
+await db.prepare("CREATE TABLE IF NOT EXISTS medical_history(id INTEGER,episode INTEGER,illness INTEGER,ended INTEGER DEFAULT 0,method TEXT DEFAULT '',PRIMARY KEY(id,episode))").run();
+if(m.chat.type==="private"){
+await db.prepare("INSERT OR IGNORE INTO medical_history(id,episode,illness) SELECT id,until_at,illness FROM game_health WHERE id=? AND illness>=0 AND until_at>0").bind(id).run();
+await db.prepare("UPDATE medical_history SET ended=episode,method='самостоятельное восстановление' WHERE id=? AND ended=0 AND episode<=?").bind(id,now).run();
+if(cmd==="медкарта"){const rows=(await db.prepare("SELECT * FROM medical_history WHERE id=? ORDER BY episode DESC LIMIT 10").bind(id).all()).results;await send("📋 Медицинская карта\n\n"+(rows.map(v=>illnesses[v.illness][0]+" — "+(v.ended?v.method:"текущий эпизод")).join("\n")||"Записей пока нет."),actionKeys([["Здоровье","Поликлиника"]],"к персонажу"));return new Response("OK");}}
 if(m.chat.type==="private"&&["здоровье","лечиться"].includes(cmd)){
 const h=await db.prepare("SELECT * FROM game_health WHERE id=?").bind(id).first(),sick=h.illness>=0&&h.until_at>now;
 let msg;
 if(cmd==="здоровье")msg=sick?"🏥 Болезнь: "+illnesses[h.illness][0]+"\nДо восстановления: "+remaining(h.until_at-now)+"\nДоход от обычной работы снижен на 25%.":"❤️ Персонаж здоров.";
 else if(!sick)msg="Лечение не требуется.";
-else{const policy=await db.prepare("SELECT 1 FROM documents WHERE id=? AND kind=3").bind(id).first(),cost=policy?0:500;const [a]=await db.batch([db.prepare("UPDATE game_health SET illness=-1,until_at=0 WHERE id=? AND until_at=? AND illness>=0 AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=?)").bind(id,h.until_at,id,cost),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(cost,id)]);msg=a.meta.changes?"Игровое лечение завершено. Стоимость: "+rub(cost):"Недостаточно денег или состояние изменилось.";}
-await send(msg,actionKeys([["Лечиться","Здоровье"],["Поликлиника"]],"к персонажу"));return new Response("OK");}
+else{const policy=await db.prepare("SELECT 1 FROM documents WHERE id=? AND kind=3").bind(id).first(),cost=policy?0:500;const [a]=await db.batch([db.prepare("UPDATE game_health SET illness=-1,until_at=0 WHERE id=? AND until_at=? AND illness>=0 AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=?)").bind(id,h.until_at,id,cost),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(cost,id)]);if(a.meta.changes)await db.prepare("UPDATE medical_history SET ended=?,method=? WHERE id=? AND episode=? AND ended=0").bind(now,policy?"лечение по полису":"платное лечение",id,h.until_at).run();msg=a.meta.changes?"Игровое лечение завершено. Стоимость: "+rub(cost):"Недостаточно денег или состояние изменилось.";}
+await send(msg,actionKeys([["Лечиться","Здоровье"],["Поликлиника","Медкарта"]],"к персонажу"));return new Response("OK");}
 
 await db.prepare("CREATE TABLE IF NOT EXISTS activity_rewards(id INTEGER PRIMARY KEY,day INTEGER DEFAULT -2,streak INTEGER DEFAULT 0,week INTEGER DEFAULT -1)").run();
 if(m.chat.type==="private"&&["активность","награда дня","награда недели"].includes(cmd)){
