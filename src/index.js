@@ -8,7 +8,7 @@ const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
 const icons={"персонаж":"👤","город":"🏙","имущество":"🏠","финансы":"💰","общение":"🤝","настройки":"⚙️","мой персонаж":"👤","паспорт":"📕","самочувствие":"❤️","еда":"🍲","сон":"🛏","карта":"🗺","где я":"📍","заработок":"💼","профессии":"📋","движ":"🎲","развернуться":"↩️","отменить маршрут":"🛑","хата":"🏠","гараж":"🚗","барахолка":"🛒","карман":"💵","банк":"🏦","бизнес":"🏪","бонус":"🎁","соседи":"👥","топ":"🏆","рейтинг уважения":"⭐","рейтинг состояния":"💎","об игре":"ℹ️","помощь":"❓","назад":"⬅️"};
 const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
 const mainKeyboard={keyboard:[["💼 заработок","🛍 магазин"],["💰 финансы","👤 персонаж"],["🎮 досуг","🤝 общение"]],resize_keyboard:true};
-const menus={"магазин":[["🛒 барахолка","🚗 гараж"],["🏠 хата","🎒 инвентарь"],["💎 роскошь","🛡 оружие"]],"финансы":[["🏪 бизнес","🏦 банк"],["📈 инвестиции","💳 кредит"],["🏢 недвижимость","🔑 аренда"],["🏭 компании","👑 корпорация"]],"персонаж":[["👤 мой персонаж","📕 паспорт"],["📋 задания","🏅 достижения"],["📁 документы"],["🎁 бонус","📊 статистика"]],"досуг":[["🏁 гонки","🎮 развлечения"],["💎 коллекция","🎲 события"]],"общение":[["🤝 семьи","🔨 рынок"],["🏆 топ","🏅 неделя"],["💰 капитал"]]};
+const menus={"магазин":[["🛒 барахолка","🚗 гараж"],["🏠 хата","🎒 инвентарь"],["💎 роскошь","🛡 оружие"]],"финансы":[["🏪 бизнес","🏦 банк"],["📈 инвестиции","💳 кредит"],["🏢 недвижимость","🔑 аренда"],["🏭 компании","👑 корпорация"]],"персонаж":[["👤 мой персонаж","📕 паспорт"],["📋 задания","🏅 достижения"],["📁 документы","🏛 госслужбы"],["🎁 бонус","📊 статистика"]],"досуг":[["🏁 гонки","🎮 развлечения"],["💎 коллекция","🎲 события"]],"общение":[["🤝 семьи","🔨 рынок"],["🏆 топ","🏅 неделя"],["💰 капитал"]]};
 const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ назад"]],resize_keyboard:true}:mainKeyboard;
 const actionKeys=(rows,back="назад")=>({keyboard:[...rows,["⬅️ "+back]],resize_keyboard:true});
 export default {async fetch(req,env){
@@ -31,6 +31,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS car_confirm(id INTEGER PRIMARY KEY,
 await db.prepare("CREATE TABLE IF NOT EXISTS home_confirm(id INTEGER PRIMARY KEY,kind INTEGER NOT NULL,oldhome TEXT NOT NULL,expires INTEGER NOT NULL)").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS trade_stats(id INTEGER PRIMARY KEY,spent INTEGER DEFAULT 0,earned INTEGER DEFAULT 0)").run();
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS documents(id INTEGER,kind INTEGER,issued INTEGER,PRIMARY KEY(id,kind))"),db.prepare("CREATE TABLE IF NOT EXISTS game_weapons(id INTEGER,kind INTEGER,PRIMARY KEY(id,kind))")]);
+await db.prepare("CREATE TABLE IF NOT EXISTS civic(id INTEGER PRIMARY KEY,insurance INTEGER DEFAULT 0,checkup INTEGER DEFAULT 0,registered_car TEXT DEFAULT '',fine INTEGER DEFAULT 0,inspection INTEGER DEFAULT 0)").run();
 const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
@@ -102,6 +103,26 @@ const rank=Math.min(jobs.length-1,Math.floor(p.xp/100)),pay=350+rank*140;
 const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
 await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub(pay)+"\n⭐ опыт +10":"⏳ следующая подработка через "+remaining(Math.max(0,p.last_work+300-now)),keyboard);return new Response("OK");}
 let text;
+if(["госслужбы","мфц","гибдд","полиция","налоговая","поликлиника","страхование","зарегистрировать авто","оформить страховку","пройти осмотр","оплатить штраф","проверка документов"].includes(cmd)){
+await db.prepare("INSERT OR IGNORE INTO civic(id) VALUES (?)").bind(id).run();
+const c=await db.prepare("SELECT * FROM civic WHERE id=?").bind(id).first();
+const {results:d}=await db.prepare("SELECT kind FROM documents WHERE id=?").bind(id).all();
+const has=k=>d.some(v=>v.kind===k);
+const car=p.car!=="нет"&&p.car!=="велосипед";
+keyboard=actionKeys([["Госслужбы"]],"к персонажу");
+if(cmd==="госслужбы"){keyboard=actionKeys([["МФЦ","ГИБДД"],["Полиция","Налоговая"],["Поликлиника","Страхование"]],"к персонажу");text="🏛 Госслужбы района\n\nВыбери учреждение.";}
+else if(cmd==="мфц"){keyboard=actionKeys([["Документы"],["Госслужбы"]],"к персонажу");text="📁 МФЦ\nПаспорт оформлен. Дополнительных документов: "+d.length+"/6.";}
+else if(cmd==="гибдд"){keyboard=actionKeys([["Зарегистрировать авто"],["Документы","Госслужбы"]],"к персонажу");text="🚔 ГИБДД\nТранспорт: "+p.car+"\nПрава: "+(has(2)?"есть":"нет")+"\nРегистрация: "+(car&&c.registered_car===p.car?"оформлена":"нет")+"\nРегистрация стоит 500 ₽.";}
+else if(cmd==="зарегистрировать авто"){if(!car||!has(2))text="Нужен автомобиль и игровые права.";else{const [a]=await db.batch([db.prepare("UPDATE civic SET registered_car=? WHERE id=? AND registered_car<>? AND EXISTS(SELECT 1 FROM players WHERE id=? AND car=? AND money>=500)").bind(p.car,id,p.car,id,p.car),db.prepare("UPDATE players SET money=money-500 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Автомобиль зарегистрирован.":"Уже зарегистрирован или недостаточно денег.";}}
+else if(cmd==="полиция"){keyboard=actionKeys([["Проверка документов","Оплатить штраф"],["Госслужбы"]],"к персонажу");text="👮 Полиция\nШтрафы: "+rub(c.fine);}
+else if(cmd==="проверка документов"){const [a]=await db.batch([db.prepare("UPDATE civic SET inspection=?,fine=fine+? WHERE id=? AND inspection<=?").bind(now,car&&c.registered_car!==p.car?500:0,id,now-86400)]);text=a.meta.changes?(car&&c.registered_car!==p.car?"Игровой штраф 500 ₽ за отсутствие регистрации.":"Документы проверены. Нарушений нет."):"Проверка доступна раз в сутки.";}
+else if(cmd==="оплатить штраф"){const [a]=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=? AND ?>0 AND EXISTS(SELECT 1 FROM civic WHERE id=? AND fine=?)").bind(c.fine,id,c.fine,c.fine,id,c.fine),db.prepare("UPDATE civic SET fine=0 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Штраф оплачен.":"Нет штрафа или недостаточно денег.";}
+else if(cmd==="налоговая"){text="🏢 Налоговая\nИНН: "+(has(0)?"оформлен":"не оформлен")+"\nНалоги пока не начисляются.";keyboard=actionKeys([["Документы","Госслужбы"]],"к персонажу");}
+else if(cmd==="поликлиника"){keyboard=actionKeys([["Пройти осмотр"],["Госслужбы"]],"к персонажу");text="🏥 Поликлиника\nПолис: "+(has(3)?"есть":"нет")+"\nБесплатный профилактический осмотр раз в сутки с полисом: +5 опыта.";}
+else if(cmd==="пройти осмотр"){if(!has(3))text="Сначала оформи игровой медицинский полис.";else{const [a]=await db.batch([db.prepare("UPDATE civic SET checkup=? WHERE id=? AND checkup<=?").bind(now,id,now-86400),db.prepare("UPDATE players SET xp=xp+5 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Осмотр пройден. +5 опыта.":"Осмотр уже пройден."}}
+else if(cmd==="страхование"){keyboard=actionKeys([["Оформить страховку"],["Госслужбы"]],"к персонажу");text="🛡 Страхование\n"+(c.insurance>now?"Полис активен: "+remaining(c.insurance-now):"Полис не оформлен")+"\nСтоимость: 1000 ₽ на 7 суток. Пока полис не компенсирует расходы.";}
+else{const [a]=await db.batch([db.prepare("UPDATE civic SET insurance=? WHERE id=? AND insurance<=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=1000)").bind(now+604800,id,now,id),db.prepare("UPDATE players SET money=money-1000 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Игровой полис оформлен.":"Полис уже действует или недостаточно денег.";}
+await send(text,keyboard);return new Response("OK");}
 if(["документы","оружие","события","случайное событие"].includes(cmd)||/^(оформить документ|купить оружие) [1-6]$/.test(cmd)){
 const docs=[["ИНН",0],["СНИЛС",0],["водительское удостоверение",3000],["медицинский полис",0],["загранпаспорт",5000],["игровая оружейная лицензия",10000]];
 const weapons=[["Bear Cruzer G2",2500],["ПМ (Макаров)",15000],["Smith & Wesson Model 29",25000],["ИЖ-27",45000],["Сайга",80000],["АК-74",120000]];
