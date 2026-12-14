@@ -108,12 +108,18 @@ await db.prepare("INSERT OR IGNORE INTO daily_life(id,updated) VALUES (?,?)").bi
 await db.prepare("UPDATE daily_life SET food=MAX(0,food-3*CAST((?-updated)/3600 AS INTEGER)),water=MAX(0,water-4*CAST((?-updated)/3600 AS INTEGER)),energy=MAX(0,energy-2*CAST((?-updated)/3600 AS INTEGER)),hygiene=MAX(0,hygiene-CAST((?-updated)/3600 AS INTEGER)),mood=MAX(0,mood-CAST((?-updated)/3600 AS INTEGER)),updated=updated+3600*CAST((?-updated)/3600 AS INTEGER) WHERE id=? AND updated<=?").bind(now,now,now,now,now,now,id,now-3600).run();
 if(m.chat.type==="private"&&["назад","/start"].includes(cmd)){
  const life=await db.prepare("SELECT * FROM daily_life WHERE id=?").bind(id).first();
+ const quick=[];
+ if(life.food<=40&&p.money>=100)quick.push("Купить продукты");
+ if(life.water<=40&&p.money>=20)quick.push("Выпить воду");
+ if(life.energy<=40)quick.push("Отдохнуть дома");
+ if(life.hygiene<=40)quick.push("Принять душ");
+ const homeKeys={...mainKeyboard,keyboard:[...Array.from({length:Math.ceil(quick.length/2)},(_,i)=>quick.slice(i*2,i*2+2)),...mainKeyboard.keyboard]};
  const hints=[];
  if(life.food<=40)hints.push("Купи продукты");
  if(life.water<=40)hints.push("Выпей воды");
  if(life.energy<=40)hints.push("Отдохни дома");
  if(p.money<500)hints.push("Загляни в раздел Заработок");
- await send("🏙 Между панельками\n\n👤 "+name+" · уровень "+(1+Math.floor(p.xp/100))+"\n💸 Наличные: "+rub(p.money)+"\n\n🍔 Сытость: "+life.food+"%\n💧 Вода: "+life.water+"%\n⚡ Энергия: "+life.energy+"%\n🧼 Гигиена: "+life.hygiene+"%\n🙂 Настроение: "+life.mood+"%"+(hints.length?"\n\nСовет: "+hints.join("; "):""),mainKeyboard);
+ await send("🏙 Между панельками\n\n👤 "+name+" · уровень "+(1+Math.floor(p.xp/100))+"\n💸 Наличные: "+rub(p.money)+"\n\n🍔 Сытость: "+life.food+"%\n💧 Вода: "+life.water+"%\n⚡ Энергия: "+life.energy+"%\n🧼 Гигиена: "+life.hygiene+"%\n🙂 Настроение: "+life.mood+"%"+(hints.length?"\n\nСовет: "+hints.join("; "):""),homeKeys);
  return new Response("OK");
 }
 const lifeActions={"купить продукты":[100,40,0,0,0,5,0],"выпить воду":[20,0,60,0,0,0,0],"поесть в кафе":[250,70,30,0,0,20,0],"поесть в ресторане":[600,100,60,0,0,40,0],"отдохнуть дома":[0,0,0,p.home==="комната у бабушки"?35:60,0,10,0],"принять душ":[0,0,0,0,70,5,0],"тренировка в зале":[150,0,0,-15,0,10,1]};
