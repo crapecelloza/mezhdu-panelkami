@@ -46,6 +46,9 @@ await send("паспорт оформлен. добро пожаловать, "+
 }
 const aliases={"забрать доход":"/collect","улучшить бизнес":"/upgrade","продать бизнес":"/sellbiz","получить награду":"/task","открыть контейнер":"/box","играть":"/casino","заезд":"/race","взять кредит":"/loan","погасить кредит":"/repay","вложить":"/invest","забрать вклад":"/cashout","награда за капитал":"/award","открыть счёт":"/openbank","продать машину":"/sellcar","продать жильё":"/sellhome"};
 if(Object.hasOwn(aliases,cmd))cmd=aliases[cmd];
+const bankMatch=cmd.match(/^(пополнить|снять|вклад) (\d+)$/);
+if(bankMatch)cmd="/"+({пополнить:"deposit",снять:"withdraw",вклад:"save"})[bankMatch[1]]+" "+bankMatch[2];
+if(cmd==="закрыть вклад")cmd="/redeem";
 for(const [prefix,items,code] of [["купить авто ",cars,"auto"],["купить жильё ",homes,"home"],["открыть бизнес ",businesses,"biz"],["купить товар ",goods,"buy"],["продать товар ",goods,"sell"]]){if(cmd.startsWith(prefix)){const k=items.findIndex(v=>v[0]===cmd.slice(prefix.length));if(k>=0)cmd="/"+code+(k+1);}}
 const backTargets={"к автосалону":"гараж","в магазин":"магазин","в финансы":"финансы","к персонажу":"персонаж","в досуг":"досуг","в общение":"общение"};if(Object.hasOwn(backTargets,cmd))cmd=backTargets[cmd];
 if(cmd==="назад"){await send("главное меню",mainKeyboard);return new Response("OK");}
@@ -74,19 +77,20 @@ const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
 if(cmd==="банк"||cmd==="/bank"||cmd==="/openbank"||/^\/(deposit|withdraw|save) \d+$/.test(cmd)||cmd==="/redeem"){
 if(m.chat.type!=="private"){await send("банковские операции доступны в личном чате.",keyboard);return new Response("OK");}
-keyboard=menuKeyboard("финансы");
 let bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();
-if(cmd==="банк"||cmd==="/bank"){await send(bank?"банк района\n\nсчёт: "+rub(bank.balance)+"\nвклад: "+rub(bank.deposit)+(bank.deposit?"\nдо окончания: "+remaining(Math.max(0,bank.maturity-now)):"")+"\n\nвнести: /deposit 100\nснять: /withdraw 100\nоткрыть вклад на 24 часа под 1%: /save 1000\nзакрыть созревший вклад: /redeem\n\nоперации доступны здесь.":"банк района\n\nоткрой счёт по паспорту\n/openbank",keyboard);return new Response("OK");}
-if(t.destination||t.place!=="центр"){await send("посети отделение банка в центре /go5",keyboard);return new Response("OK");}
-if(cmd==="/openbank"){await db.prepare("INSERT OR IGNORE INTO bank_accounts(id) VALUES (?)").bind(id).run();await send("счёт открыт. раздел «банк».",keyboard);return new Response("OK");}
-if(!bank){await send("сначала открой счёт /openbank",keyboard);return new Response("OK");}
+const bankKeys=()=>actionKeys(bank?[["Пополнить 100","Пополнить 1000"],["Пополнить 10000","Снять 100"],["Снять 1000","Снять 10000"],["Вклад 1000","Вклад 10000"],["Закрыть вклад","🏦 банк"]]:[["Открыть счёт"]],"в финансы");
+const bankText=()=>bank?"🏦 Банк района\n\n💳 Счёт: "+rub(bank.balance)+"\n📈 Вклад: "+rub(bank.deposit)+(bank.deposit?"\n⏳ До окончания: "+remaining(Math.max(0,bank.maturity-now)):"")+"\n\nВклад на 24 часа под 1%. Для другой суммы напиши, например: пополнить 2500.":"🏦 Банк района\n\nОткрой бесплатный игровой счёт по паспорту.";
+keyboard=bankKeys();
+if(cmd==="банк"||cmd==="/bank"){await send(bankText(),keyboard);return new Response("OK");}
+if(cmd==="/openbank"){await db.prepare("INSERT OR IGNORE INTO bank_accounts(id) VALUES (?)").bind(id).run();bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();await send("✅ Счёт открыт.\n\n"+bankText(),bankKeys());return new Response("OK");}
+if(!bank){await send("Сначала открой счёт.",keyboard);return new Response("OK");}
 let result=false;
 if(cmd==="/redeem"){const a=await db.prepare("UPDATE bank_accounts SET balance=balance+deposit+CAST(deposit/100 AS INTEGER),deposit=0,maturity=0 WHERE id=? AND deposit>0 AND maturity<=?").bind(id,now).run();result=!!a.meta.changes;}
 else{const amount=Number(cmd.split(" ")[1]);if(!Number.isSafeInteger(amount)||amount<1||amount>1000000){await send("сумма от 1 до 1 000 000 ₽",keyboard);return new Response("OK");}
 if(cmd.startsWith("/deposit ")){const a=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=?").bind(amount,id,amount),db.prepare("UPDATE bank_accounts SET balance=balance+? WHERE id=? AND changes()=1").bind(amount,id)]);result=!!a[0].meta.changes;}
 else if(cmd.startsWith("/withdraw ")){const a=await db.batch([db.prepare("UPDATE bank_accounts SET balance=balance-? WHERE id=? AND balance>=?").bind(amount,id,amount),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(amount,id)]);result=!!a[0].meta.changes;}
 else if(amount>=1000){const a=await db.prepare("UPDATE bank_accounts SET balance=balance-?,deposit=?,maturity=? WHERE id=? AND balance>=? AND deposit=0").bind(amount,amount,now+86400,id,amount).run();result=!!a.meta.changes;}}
-await send(result?"операция выполнена. проверь баланс в разделе «банк».":"операция недоступна: проверь баланс, срок и условия вклада.",keyboard);return new Response("OK");}
+bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();await send((result?"✅ Операция выполнена.":"❌ Операция недоступна: проверь баланс, срок и условия вклада.")+"\n\n"+bankText(),bankKeys());return new Response("OK");}
 if(cmd==="заработок"||cmd==="/salary"){
 const e=await db.prepare("SELECT * FROM employment WHERE id=?").bind(id).first();
 if(e?.finish){if(e.finish>now){await send("⏳ старая смена ещё идёт: "+remaining(e.finish-now),keyboard);return new Response("OK");}const a=await db.batch([db.prepare("UPDATE employment SET finish=0,started=0,shifts=shifts+1 WHERE id=? AND finish=?").bind(id,e.finish),db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND changes()=1").bind(350+e.job*140,now,id)]);await send(a[0].meta.changes?"💵 зарплата получена.":"зарплата уже получена.",keyboard);return new Response("OK");}
