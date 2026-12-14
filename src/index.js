@@ -8,7 +8,7 @@ const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
 const icons={"персонаж":"👤","город":"🏙","имущество":"🏠","финансы":"💰","общение":"🤝","настройки":"⚙️","мой персонаж":"👤","паспорт":"📕","самочувствие":"❤️","еда":"🍲","сон":"🛏","карта":"🗺","где я":"📍","заработок":"💼","профессии":"📋","движ":"🎲","развернуться":"↩️","отменить маршрут":"🛑","хата":"🏠","гараж":"🚗","барахолка":"🛒","карман":"💵","банк":"🏦","бизнес":"🏪","бонус":"🎁","соседи":"👥","топ":"🏆","рейтинг уважения":"⭐","рейтинг состояния":"💎","об игре":"ℹ️","помощь":"❓","назад":"⬅️"};
 const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
 const mainKeyboard={keyboard:[["💼 Заработок","🛍 Магазин"],["💰 Финансы","👤 Персонаж"],["🎮 Досуг","🤝 Общение"]],resize_keyboard:true};
-const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь","🐞 Сообщить об ошибке"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"],["🤝 Пригласить друга"]]};
+const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь","🐞 Сообщить об ошибке"],["📅 Активность"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"],["🤝 Пригласить друга"]]};
 const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ Назад"]],resize_keyboard:true}:mainKeyboard;
 const actionKeys=(rows,back="назад")=>({keyboard:[...rows.filter(row=>row.length),["⬅️ "+back]],resize_keyboard:true});
 const formatMessage=value=>String(value??"").replace(/\r\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
@@ -94,6 +94,18 @@ const t={place:nowPlace,destination:null};
 const w={food:100,energy:100,health:100,sleep_until:0};
 const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
+await db.prepare("CREATE TABLE IF NOT EXISTS activity_rewards(id INTEGER PRIMARY KEY,day INTEGER DEFAULT -2,streak INTEGER DEFAULT 0,week INTEGER DEFAULT -1)").run();
+if(m.chat.type==="private"&&["активность","награда дня","награда недели"].includes(cmd)){
+const day=Math.floor(now/86400),week=Math.floor((now+259200)/604800);
+await db.prepare("INSERT OR IGNORE INTO activity_rewards(id) VALUES (?)").bind(id).run();
+const a=await db.prepare("SELECT * FROM activity_rewards WHERE id=?").bind(id).first();
+const w=await db.prepare("SELECT works FROM weekly_work WHERE id=? AND week=?").bind(id,week).first();
+let msg="";
+if(cmd==="награда дня"){const streak=a.day===day-1?a.streak+1:1,pay=100+Math.min(streak,7)*50;const [v]=await db.batch([db.prepare("UPDATE activity_rewards SET day=?,streak=? WHERE id=? AND day=? AND day<?").bind(day,streak,id,a.day,day),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(pay,id)]);msg=v.meta.changes?"Награда: "+rub(pay)+" · серия "+streak+" дней":"Сегодня награда уже получена.";}
+else if(cmd==="награда недели"){const [v]=await db.batch([db.prepare("UPDATE activity_rewards SET week=? WHERE id=? AND week<? AND EXISTS(SELECT 1 FROM weekly_work WHERE id=? AND week=? AND works>=20)").bind(week,id,week,id,week),db.prepare("UPDATE players SET money=money+2500 WHERE id=? AND changes()=1").bind(id)]);msg=v.meta.changes?"Недельная награда: 2500 ₽":"Нужно 20 подработок за неделю и неполученная награда.";}
+else msg="📅 Активность\nСерия: "+(a.day>=day-1?a.streak:0)+" дней\nНаграда дня: "+(a.day===day?"получена":"доступна")+"\nПодработки недели: "+(w?.works||0)+"/20\nНедельная награда: "+(a.week===week?"получена":"2500 ₽")+"\n🏅 "+(a.day>=day-1&&a.streak>=7?"Активный житель":"Серия 7 дней — отметка активного жителя");
+await send(msg,actionKeys([["Награда дня","Награда недели"],["Активность"]],"к персонажу"));return new Response("OK");}
+
 if(m.chat.type==="private"&&p.xp>=100){const ref=await db.prepare("SELECT inviter FROM referrals WHERE id=? AND paid=0").bind(id).first();if(ref)await db.batch([db.prepare("UPDATE referrals SET paid=1 WHERE id=? AND paid=0 AND EXISTS(SELECT 1 FROM players WHERE id=? AND xp>=100)").bind(id,id),db.prepare("UPDATE players SET money=money+1000 WHERE id=? AND changes()=1").bind(ref.inviter)]);}
 if(m.chat.type==="private"&&cmd==="пригласить друга"){const stats=await db.prepare("SELECT COUNT(*) AS n,COALESCE(SUM(paid),0) AS paid FROM referrals WHERE inviter=?").bind(id).first();await send("🤝 Приглашения\n\nТвоя ссылка: https://t.me/mezhdupanelkami_bot?start=ref_"+id+"\nПриглашено: "+stats.n+"\nНаград получено: "+stats.paid+"\nЗа друга, достигшего 2 уровня: 1000 ₽.\n"+(passport.number<=100?"🏅 Основатель района №"+passport.number:""),actionKeys([],"в общение"));return new Response("OK");}
 
