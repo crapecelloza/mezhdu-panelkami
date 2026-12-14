@@ -175,3 +175,23 @@ test('home dashboard shows current needs without spending money',async()=>{
    assert.equal(player(1).money,400);
  }
 });
+
+
+test('home quick actions reflect needs and reuse guarded purchases',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ await send(1,'Образ жизни');
+ sqlite.exec('UPDATE daily_life SET food=30,water=30,energy=30,hygiene=30 WHERE id=1');
+ await send(1,'/start');
+ for(const key of ['Купить продукты','Выпить воду','Отдохнуть дома','Принять душ'])assert.ok(lastKeyboard().flat().includes(key));
+ await send(1,'Купить продукты',100);
+ assert.equal(player(1).money,1400);
+ await send(1,'Купить продукты',100);
+ assert.equal(player(1).money,1400);
+ await send(1,'/start');
+ assert.ok(!lastKeyboard().flat().includes('Купить продукты'));
+ sqlite.exec('UPDATE players SET money=0 WHERE id=1');
+ await send(1,'/start');
+ assert.ok(!lastKeyboard().flat().includes('Выпить воду'));
+ assert.ok(lastKeyboard().flat().includes('Отдохнуть дома'));
+});
