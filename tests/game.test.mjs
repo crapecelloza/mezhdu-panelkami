@@ -58,3 +58,27 @@ test('level does not automatically change job and vacancies require level',async
 test('illness reduces salary and policy treatment is free',async()=>{const {send,player,sqlite}=setup();await send(1,'Артём Соколов');await send(1,'Здоровье');sqlite.exec('UPDATE game_health SET illness=0,until_at=9999999999 WHERE id=1');await send(1,'Заработок');assert.equal(player(1).money,1762);await send(1,'Оформить документ 4');await send(1,'Лечиться');assert.equal(player(1).money,1762);assert.equal(sqlite.prepare('SELECT illness FROM game_health WHERE id=1').get().illness,-1)});
 
 test('sick leave payout is once per episode and hospital shortens recovery',async()=>{const {send,player,sqlite}=setup();await send(1,'Артём Соколов');await send(1,'Здоровье');await send(1,'Оформить документ 4');sqlite.exec('UPDATE game_health SET illness=0,until_at=9999999999 WHERE id=1');await send(1,'Оформить больничный');await send(1,'Оформить больничный');assert.equal(player(1).money,1700);await send(1,'Госпитализация');assert.ok(sqlite.prepare('SELECT until_at FROM game_health WHERE id=1').get().until_at<9999999999);assert.equal(player(1).money,1700)});
+
+test('lifestyle purchases charge only for useful actions and reject repeated updates',async()=>{
+ const {send,player,sqlite}=setup();
+ await send(1,'Артём Соколов');
+ assert.match(await send(1,'🏙 Образ жизни'),/Сытость: 100%/);
+ const life=()=>sqlite.prepare('SELECT * FROM daily_life WHERE id=1').get();
+ await send(1,'Выпить воду');
+ assert.equal(player(1).money,1500);
+ sqlite.exec('UPDATE daily_life SET water=30 WHERE id=1');
+ await send(1,'Выпить воду',100);
+ assert.equal(player(1).money,1480);assert.equal(life().water,90);
+ await send(1,'Выпить воду',100);
+ assert.equal(player(1).money,1480);assert.equal(life().water,90);
+ await send(1,'Выпить воду');
+ assert.equal(player(1).money,1460);assert.equal(life().water,100);
+ await send(1,'Выпить воду');
+ assert.equal(player(1).money,1460);
+ sqlite.exec('UPDATE daily_life SET energy=10 WHERE id=1');
+ await send(1,'Тренировка в зале');
+ assert.equal(player(1).money,1460);assert.equal(life().fitness,0);
+ sqlite.exec('UPDATE daily_life SET energy=100 WHERE id=1');
+ await send(1,'Тренировка в зале');
+ assert.equal(player(1).money,1310);assert.equal(life().energy,85);assert.equal(life().fitness,1);
+});
