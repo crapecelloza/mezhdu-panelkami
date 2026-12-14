@@ -13,7 +13,7 @@ function setup(){
  let seq=0;
  const send=async(id,text,update=++seq)=>{const res=await worker.fetch(new Request('https://test.invalid',{method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':'test'},body:JSON.stringify({update_id:update,message:{from:{id},chat:{id,type:'private'},text}})}),env);assert.equal(res.status,200);assert.equal(sqlite.prepare("SELECT count(*) n FROM sqlite_master WHERE name='game_errors'").get().n?sqlite.prepare('SELECT count(*) n FROM game_errors').get().n:0,0);return messages.at(-1)?.text};
  const player=id=>sqlite.prepare('SELECT * FROM players WHERE id=?').get(id);
- return {worker,env,send,player,sqlite};
+ return {worker,env,send,player,sqlite,lastKeyboard:()=>messages.at(-1)?.reply_markup?.keyboard};
 }
 test('webhook rejects unauthorized requests',async()=>{const {worker,env}=setup();assert.equal((await worker.fetch(new Request('https://test.invalid',{method:'POST'}),env)).status,403)});
 test('registration, work, cooldown and duplicate update',async()=>{const {send,player}=setup();await send(1,'Артём Соколов');assert.equal(player(1).money,1500);await send(1,'Заработок',100);assert.equal(player(1).money,1850);assert.equal(player(1).xp,10);await send(1,'Заработок',100);await send(1,'Заработок');assert.equal(player(1).money,1850)});
@@ -81,4 +81,23 @@ test('lifestyle purchases charge only for useful actions and reject repeated upd
  sqlite.exec('UPDATE daily_life SET energy=100 WHERE id=1');
  await send(1,'Тренировка в зале');
  assert.equal(player(1).money,1310);assert.equal(life().energy,85);assert.equal(life().fitness,1);
+});
+
+test('decorated menu buttons retain their parent keyboard and return to main',async()=>{
+ const {send,lastKeyboard,player}=setup();
+ await send(1,'Артём Соколов');
+ await send(1,'👤 Персонаж');
+ const parent=lastKeyboard();
+ assert.ok(parent.flat().includes('📕 Паспорт'));
+ for(const label of ['👤 Мой персонаж','📕 Паспорт','📊 Статистика','Паспорт']){
+   await send(1,label);
+   assert.deepEqual(lastKeyboard(),parent);
+ }
+ await send(1,'⬅️ Назад');
+ assert.ok(lastKeyboard().flat().includes('👤 Персонаж'));
+ await send(1,'🤝 Общение');
+ const social=lastKeyboard();
+ await send(1,'🏆 Топ');
+ assert.deepEqual(lastKeyboard(),social);
+ assert.equal(player(1).money,1500);
 });
