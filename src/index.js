@@ -5,7 +5,9 @@ const events=["помог соседу донести шкаф","нашёл по
 const businesses=[["кофейный автомат",10000,500],["шаурмичная",50000,3000],["автомойка",150000,10000]];
 const goods=[["наушники",600],["кроссовки",1200],["телефон",3000]];
 const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
-const keyboard={keyboard:[["движ","заработок","барахолка"],["хата","гараж","карман"],["бизнес","профессии"],["мой персонаж","бонус","топ"],["соседи","паспорт","настройки"],["карта","где я"],["самочувствие","еда","сон"]],resize_keyboard:true};
+const mainKeyboard={keyboard:[["персонаж","город"],["имущество","финансы"],["общение","настройки"]],resize_keyboard:true};
+const menus={"персонаж":[["мой персонаж","паспорт"],["самочувствие","еда","сон"]],"город":[["карта","где я"],["заработок","профессии","движ"],["развернуться","отменить маршрут"]],"имущество":[["хата","гараж","барахолка"]],"финансы":[["карман","бизнес","бонус"]],"общение":[["соседи","топ"],["рейтинг уважения","рейтинг состояния"]],"настройки":[["об игре","помощь"]]};
+const menuKeyboard=k=>({keyboard:[...menus[k],["назад"]],resize_keyboard:true});
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
@@ -14,10 +16,11 @@ const u=await req.json(),m=u.message;
 if(!m?.from||!m.text||m.from.is_bot)return new Response("OK");
 const db=env.DB;
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY,name TEXT,money INTEGER DEFAULT 1500,xp INTEGER DEFAULT 0,respect INTEGER DEFAULT 0,home TEXT DEFAULT 'комната у бабушки',car TEXT DEFAULT 'нет',last_work INTEGER DEFAULT 0,last_event INTEGER DEFAULT 0,last_bonus INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS wellbeing (id INTEGER PRIMARY KEY, food INTEGER DEFAULT 100, energy INTEGER DEFAULT 100, health INTEGER DEFAULT 100, tick INTEGER NOT NULL, sleep_until INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS route_state (id INTEGER PRIMARY KEY, started INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, arrival INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS travel (id INTEGER PRIMARY KEY, place TEXT NOT NULL DEFAULT 'дом', destination TEXT, arrival INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS passports (number INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER UNIQUE NOT NULL, fullname TEXT NOT NULL, issued INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS processed (id INTEGER PRIMARY KEY)"),db.prepare("CREATE TABLE IF NOT EXISTS business (id INTEGER PRIMARY KEY,kind INTEGER NOT NULL,claimed INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS goods (id INTEGER,kind INTEGER,qty INTEGER DEFAULT 0,PRIMARY KEY(id,kind))")]);
-const id=m.from.id,cmd=m.text.trim().toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
+const id=m.from.id;let cmd=m.text.trim().toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
 if(!once.meta.changes)return new Response("OK");
+let keyboard=mainKeyboard;
 const send=async(text,reply_markup)=>{const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup})});if(!res.ok)console.error("Telegram API error",res.status);};
 let passport=await db.prepare("SELECT * FROM passports WHERE id=?").bind(id).first();
 if(!passport){
@@ -30,6 +33,18 @@ await db.batch([db.prepare("INSERT OR IGNORE INTO passports(id,fullname,issued) 
 passport=await db.prepare("SELECT * FROM passports WHERE id=?").bind(id).first();
 await send("паспорт оформлен. добро пожаловать, "+passport.fullname+"!\n\nномер: МП-"+String(passport.number).padStart(6,"0")+"\nтвой прежний баланс и имущество сохранены.\n\nвыбирай действие.",keyboard);return new Response("OK");
 }
+if(cmd==="назад"){await send("главное меню",mainKeyboard);return new Response("OK");}
+if(Object.hasOwn(menus,cmd)){await send(cmd+" — выбери действие",menuKeyboard(cmd));return new Response("OK");}
+if(cmd==="помощь"){await send("выбирай разделы меню. для перемещения открой город → карта. команды покупки и перевода указаны в соответствующих разделах.",menuKeyboard("настройки"));return new Response("OK");}
+if(cmd==="об игре")cmd="настройки";
+if(cmd==="рейтинг уважения")cmd="/respect";
+if(cmd==="рейтинг состояния")cmd="/wealth";
+for(const [section,rows] of Object.entries(menus)){if(rows.flat().includes(cmd)){keyboard=menuKeyboard(section);break;}}
+if(/^\/go[1-6]$/.test(cmd)||["/back","/cancel"].includes(cmd))keyboard=menuKeyboard("город");
+if(["/respect","/wealth"].includes(cmd)||/^\/(pay|player) /.test(cmd))keyboard=menuKeyboard("общение");
+if(/^\/(auto[1-6]|home[1-5]|buy[1-3]|sell[1-3]|bike|car|room|sellhome|sellcar)$/.test(cmd))keyboard=menuKeyboard("имущество");
+if(/^\/(biz[1-3]|collect)$/.test(cmd))keyboard=menuKeyboard("финансы");
+if(/^\/food[1-3]$/.test(cmd))keyboard=menuKeyboard("персонаж");
 const name=passport.fullname;
 const p=await db.prepare("SELECT * FROM players WHERE id=?").bind(id).first();
 await db.prepare("INSERT OR IGNORE INTO travel(id) VALUES (?)").bind(id).run();
@@ -98,7 +113,7 @@ case "гараж":text="🚘 транспорт: "+p.car+"\n\n"+cars.map((v,i)=>
 case "/bike":case "/car":case "/room":case "/auto1":case "/auto2":case "/auto3":case "/auto4":case "/auto5":case "/auto6":case "/home1":case "/home2":case "/home3":case "/home4":case "/home5":{const home=cmd==="/room"||cmd.startsWith("/home"),items=home?homes:cars,field=home?"home":"car",empty=home?"комната у бабушки":"нет",k=cmd==="/bike"||cmd==="/room"?0:cmd==="/car"?1:Number(cmd.slice(-1))-1,v=items[k],old=items.find(x=>x[0]===p[field]),credit=old?Math.floor(old[1]*0.7):0,cost=v[1]-credit;if(p[field]===v[0]){text="у тебя уже есть это имущество";break;}const r=await db.prepare("UPDATE players SET money=money-?, "+field+"=? WHERE id=? AND money>=? AND "+field+"=?").bind(cost,v[0],id,Math.max(0,cost),p[field]).run();text=r.meta.changes?"теперь у тебя: "+v[0]+"\nзачёт старого имущества: "+rub(credit):"не хватает денег или имущество изменилось";break;}
 case "/sellhome":case "/sellcar":{const home=cmd==="/sellhome",field=home?"home":"car",empty=home?"комната у бабушки":"нет",old=(home?homes:cars).find(x=>x[0]===p[field]);if(!old){text="продавать нечего";break;}const pay=Math.floor(old[1]*0.7);const r=await db.prepare("UPDATE players SET money=money+?, "+field+"=? WHERE id=? AND "+field+"=?").bind(pay,empty,id,p[field]).run();text=r.meta.changes?"продано за "+rub(pay):"имущество уже изменилось";break;}
 case "топ":{const {results}=await db.prepare("SELECT name,money FROM players ORDER BY money DESC,id LIMIT 10").all();text="🏆 богатейшие на районе\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+rub(v.money)).join("\n");break;}
-case "настройки":text="между панельками v0.10\nObsidian Software Works © 2026";break;
+case "настройки":text="между панельками v0.11\nObsidian Software Works © 2026";break;
 default:return new Response("OK");
 }
 const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup:keyboard})});
