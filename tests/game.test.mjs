@@ -44,3 +44,5 @@ test('multiple players cannot spend another player balance',async()=>{const {sen
 
 test('concurrent salary requests pay only once',async()=>{const {send,player}=setup();await send(1,'Артём Соколов');await Promise.all(Array.from({length:20},()=>send(1,'Заработок')));assert.equal(player(1).money,1850);assert.equal(player(1).xp,10)});
 test('concurrent transfers cannot overdraw balance',async()=>{const {send,player}=setup();await send(1,'Артём Соколов');await send(2,'Иван Петров');await Promise.all(Array.from({length:20},()=>send(1,'/pay 2 500')));assert.equal(player(1).money,0);assert.equal(player(2).money,3000)});
+
+test('referral rewards only once after level two',async()=>{const {send,player,sqlite}=setup();await send(1,'Артём Соколов');await send(2,'/start ref_1');await send(2,'Иван Петров');await send(2,'Мой персонаж');assert.equal(player(1).money,1500);sqlite.exec('UPDATE players SET xp=100 WHERE id=2');await send(2,'Мой персонаж');await send(2,'Мой персонаж');assert.equal(player(1).money,2500)});
