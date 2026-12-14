@@ -91,6 +91,13 @@ const t={place:nowPlace,destination:null};
 const w={food:100,energy:100,health:100,sleep_until:0};
 const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
+await db.prepare("CREATE TABLE IF NOT EXISTS beta_reports(number INTEGER PRIMARY KEY AUTOINCREMENT,id INTEGER NOT NULL,body TEXT NOT NULL,created INTEGER NOT NULL)").run();
+if(m.chat.type==="private"&&(cmd==="сообщить об ошибке"||cmd.startsWith("/bug ")||cmd==="/bugs")){
+if(cmd==="сообщить об ошибке"){await send("Опиши ошибку одним сообщением: /bug описание ошибки. Не указывай пароли и личные данные.",actionKeys([],"к персонажу"));}
+else if(cmd==="/bugs"){if(String(id)!==String(env.ADMIN_ID)){await send("Нет доступа.",mainKeyboard);}else{const {results}=await db.prepare("SELECT number,body FROM beta_reports ORDER BY number DESC LIMIT 10").all();await send(results.map(v=>"#"+v.number+" · "+v.body.slice(0,300)).join("\n\n")||"Обращений нет.",mainKeyboard);}}
+else{const body=m.text.trim().slice(5).trim();if(body.length<10||body.length>500){await send("Описание должно содержать от 10 до 500 символов.",mainKeyboard);}else{const result=await db.prepare("INSERT INTO beta_reports(id,body,created) SELECT ?,?,? WHERE NOT EXISTS(SELECT 1 FROM beta_reports WHERE id=? AND created>?)").bind(id,body,now,id,now-60).run();await send(result.meta.changes?"Сообщение об ошибке принято.":"Следующее обращение можно отправить через минуту.",mainKeyboard);}}
+return new Response("OK");}
+
 if(m.chat.type==="private"&&["/help","помощь","/guide","обучение игре"].includes(cmd)){await send("📘 Как играть\n\n1. Заработок — получай деньги и опыт.\n2. Магазин — покупай имущество.\n3. Финансы — банк и бизнес.\n4. Персонаж — документы и задания.\n5. Досуг — события и поездки.\n6. Общение — рынок и семьи.\n\nВсе деньги и документы игровые. Для возврата используй кнопку Назад.",mainKeyboard);return new Response("OK");}
 
 await db.prepare("CREATE TABLE IF NOT EXISTS appeals(id INTEGER PRIMARY KEY,amount INTEGER NOT NULL,ready INTEGER NOT NULL,lawyer INTEGER DEFAULT 0)").run();
