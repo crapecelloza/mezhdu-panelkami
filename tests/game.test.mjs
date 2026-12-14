@@ -158,3 +158,20 @@ test('phone menu reflects owned devices, resale and player isolation',async()=>{
  await send(1,'⬅️ к персонажу');
  assert.ok(lastKeyboard().flat().includes('📱 Телефон'));
 });
+
+
+test('home dashboard shows current needs without spending money',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ await send(1,'Образ жизни');
+ sqlite.exec('UPDATE daily_life SET food=30,water=25,energy=20 WHERE id=1; UPDATE players SET money=400 WHERE id=1');
+ for(const cmd of ['/start','⬅️ Назад']){
+   const msg=await send(1,cmd);
+   assert.match(msg,/Сытость: 30%/);
+   assert.match(msg,/Энергия: 20%/);
+   assert.match(msg,/Купи продукты/);
+   assert.match(msg,/Заработок/);
+   assert.ok(lastKeyboard().flat().includes('👤 Персонаж'));
+   assert.equal(player(1).money,400);
+ }
+});
