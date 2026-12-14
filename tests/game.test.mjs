@@ -195,3 +195,33 @@ test('home quick actions reflect needs and reuse guarded purchases',async()=>{
  assert.ok(!lastKeyboard().flat().includes('Выпить воду'));
  assert.ok(lastKeyboard().flat().includes('Отдохнуть дома'));
 });
+
+
+test('market categories show affordable purchases and only owned sales',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ await send(2,'Иван Петров');
+ sqlite.exec('UPDATE players SET money=0 WHERE id=1; INSERT INTO goods(id,kind,qty) VALUES (1,0,1),(1,3,1),(2,1,1),(1,1,0)');
+ assert.match(await send(1,'Товары'),/Наличные: 0 ₽/);
+ assert.ok(lastKeyboard().flat().includes('Продать товар наушники'));
+ assert.ok(!lastKeyboard().flat().some(v=>v.startsWith('Купить товар')));
+ assert.ok(!lastKeyboard().flat().includes('Продать товар кроссовки'));
+ assert.match(await send(1,'Электроника'),/не хватает/);
+ assert.ok(lastKeyboard().flat().includes('Продать товар бюджетный смартфон'));
+ assert.ok(!lastKeyboard().flat().some(v=>v.startsWith('Купить товар')));
+ await send(1,'⬅️ к барахолке');
+ assert.ok(lastKeyboard().flat().includes('Товары'));
+ await send(1,'Продать товар кроссовки');
+ assert.equal(player(1).money,0);
+ sqlite.exec('UPDATE players SET money=100000 WHERE id=1');
+ await send(1,'Товары');
+ assert.ok(lastKeyboard().flat().includes('Купить товар телефон'));
+ assert.ok(!lastKeyboard().flat().includes('Продать товар телефон'));
+ assert.equal(player(1).money,100000);
+ await send(1,'Продать товар наушники');
+ const balance=player(1).money;
+ assert.ok(balance>100000);
+ await send(1,'Товары');
+ assert.ok(!lastKeyboard().flat().includes('Продать товар наушники'));
+ assert.equal(player(1).money,balance);
+});
