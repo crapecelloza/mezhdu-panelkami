@@ -15,10 +15,14 @@ const formatMessage=value=>String(value??"").replace(/\r\n/g,"\n").replace(/\n{3
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
+let updateId=null,chatId=null;
 try{
 const u=await req.json(),m=u.message;
+updateId=u.update_id;chatId=m?.chat?.id;
 if(!m?.from||!m.text||m.from.is_bot)return new Response("OK");
 const db=env.DB;
+if(!db||!env.BOT_TOKEN)return new Response("Service unavailable",{status:503});
+if(!Number.isSafeInteger(u.update_id)||!Number.isSafeInteger(m.from.id)||!Number.isSafeInteger(m.chat?.id))return new Response("OK");
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY,name TEXT,money INTEGER DEFAULT 1500,xp INTEGER DEFAULT 0,respect INTEGER DEFAULT 0,home TEXT DEFAULT 'комната у бабушки',car TEXT DEFAULT 'нет',last_work INTEGER DEFAULT 0,last_event INTEGER DEFAULT 0,last_bonus INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS employment (id INTEGER PRIMARY KEY, job INTEGER NOT NULL, started INTEGER DEFAULT 0, finish INTEGER DEFAULT 0, shifts INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS bank_accounts (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, deposit INTEGER NOT NULL DEFAULT 0, maturity INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS wellbeing (id INTEGER PRIMARY KEY, food INTEGER DEFAULT 100, energy INTEGER DEFAULT 100, health INTEGER DEFAULT 100, tick INTEGER NOT NULL, sleep_until INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS route_state (id INTEGER PRIMARY KEY, started INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, arrival INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS travel (id INTEGER PRIMARY KEY, place TEXT NOT NULL DEFAULT 'дом', destination TEXT, arrival INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS passports (number INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER UNIQUE NOT NULL, fullname TEXT NOT NULL, issued INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS processed (id INTEGER PRIMARY KEY)"),db.prepare("CREATE TABLE IF NOT EXISTS business (id INTEGER PRIMARY KEY,kind INTEGER NOT NULL,claimed INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS goods (id INTEGER,kind INTEGER,qty INTEGER DEFAULT 0,PRIMARY KEY(id,kind))")]);
 await db.prepare("CREATE TABLE IF NOT EXISTS daily_tasks(id INTEGER,day INTEGER,works INTEGER DEFAULT 0,claimed INTEGER DEFAULT 0,PRIMARY KEY(id,day))").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS economy2(id INTEGER PRIMARY KEY, debt INTEGER DEFAULT 0, investment INTEGER DEFAULT 0, invested INTEGER DEFAULT 0, race INTEGER DEFAULT 0, upgraded INTEGER DEFAULT 0, award INTEGER DEFAULT 0)").run();
@@ -42,6 +46,7 @@ const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
 if(!once.meta.changes)return new Response("OK");
+await db.prepare("CREATE TABLE IF NOT EXISTS game_errors(update_id INTEGER PRIMARY KEY,created INTEGER NOT NULL)").run();
 let keyboard=mainKeyboard;
 const send=async(text,reply_markup)=>{const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text:formatMessage(text),reply_markup})});if(!res.ok)console.error("Telegram API error",res.status);};
 let passport=await db.prepare("SELECT * FROM passports WHERE id=?").bind(id).first();
@@ -424,5 +429,7 @@ default:if(m.chat.type==="private")await send("Не понял действие.
 const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text:formatMessage(text),reply_markup:keyboard})});
 if(!res.ok)console.error("Telegram API error",res.status);
 return new Response("OK");
-}catch(e){console.error(e.message);return new Response("Error",{status:500});}
+}catch(e){console.error("Game update failed",updateId,e.message);
+try{if(Number.isSafeInteger(updateId)&&env.DB){const done=await env.DB.prepare("SELECT 1 FROM processed WHERE id=?").bind(updateId).first();if(done){await env.DB.prepare("INSERT OR IGNORE INTO game_errors(update_id,created) VALUES (?,?)").bind(updateId,Math.floor(Date.now()/1000)).run();if(Number.isSafeInteger(chatId)&&chatId>0&&env.BOT_TOKEN)await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chatId,text:"⚠️ Не удалось завершить действие. Проверь баланс или имущество перед повтором.",reply_markup:mainKeyboard})});return new Response("OK");}}}catch(logError){console.error("Error recovery failed",logError.message);}
+return new Response("Error",{status:500});}
 }};
