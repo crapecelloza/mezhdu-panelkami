@@ -71,7 +71,7 @@ if(bankMatch)cmd="/"+({пополнить:"deposit",снять:"withdraw",вкл
 if(cmd==="закрыть вклад")cmd="/redeem";
 for(const [prefix,items,code] of [["купить авто ",cars,"auto"],["купить жильё ",homes,"home"],["открыть бизнес ",businesses,"biz"],["купить товар ",goods,"buy"],["продать товар ",goods,"sell"]]){if(cmd.startsWith(prefix)){const k=items.findIndex(v=>v[0]===cmd.slice(prefix.length));if(k>=0)cmd="/"+code+(k+1);}}
 const backTargets={"к полиции":"полиция","к путешествиям":"путешествия","к оружию":"оружие","к документам":"документы","к госслужбам":"госслужбы","к барахолке":"барахолка","к автосалону":"гараж","в магазин":"магазин","в финансы":"финансы","к персонажу":"персонаж","в досуг":"досуг","в общение":"общение"};if(Object.hasOwn(backTargets,cmd))cmd=backTargets[cmd];
-if(cmd==="назад"){await send("главное меню",mainKeyboard);return new Response("OK");}
+if(cmd==="назад"&&m.chat.type!=="private"){await send("главное меню",mainKeyboard);return new Response("OK");}
 if(Object.hasOwn(menus,cmd)){await send(cmd+" — выбери действие",menuKeyboard(cmd));return new Response("OK");}
 if(m.chat.type==="private"&&["/help","помощь","/guide","обучение игре"].includes(cmd)){await send("📘 Как играть\n\n1. Заработок — получай деньги и опыт.\n2. Магазин — покупай имущество.\n3. Финансы — банк и бизнес.\n4. Персонаж — документы и задания.\n5. Досуг — события и поездки.\n6. Общение — рынок и семьи.\n\nВсе деньги и документы игровые. Для возврата используй кнопку Назад.",menuKeyboard("персонаж"));return new Response("OK");}
 if(cmd==="помощь"){await send("выбирай разделы меню. передвижение не требуется. команды покупки и перевода указаны в соответствующих разделах.",menuKeyboard("настройки"));return new Response("OK");}
@@ -106,6 +106,16 @@ const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
 await db.prepare("CREATE TABLE IF NOT EXISTS daily_life(id INTEGER PRIMARY KEY,food INTEGER DEFAULT 100,water INTEGER DEFAULT 100,energy INTEGER DEFAULT 100,hygiene INTEGER DEFAULT 100,mood INTEGER DEFAULT 100,fitness INTEGER DEFAULT 0,updated INTEGER NOT NULL)").run();
 await db.prepare("INSERT OR IGNORE INTO daily_life(id,updated) VALUES (?,?)").bind(id,now).run();
 await db.prepare("UPDATE daily_life SET food=MAX(0,food-3*CAST((?-updated)/3600 AS INTEGER)),water=MAX(0,water-4*CAST((?-updated)/3600 AS INTEGER)),energy=MAX(0,energy-2*CAST((?-updated)/3600 AS INTEGER)),hygiene=MAX(0,hygiene-CAST((?-updated)/3600 AS INTEGER)),mood=MAX(0,mood-CAST((?-updated)/3600 AS INTEGER)),updated=updated+3600*CAST((?-updated)/3600 AS INTEGER) WHERE id=? AND updated<=?").bind(now,now,now,now,now,now,id,now-3600).run();
+if(m.chat.type==="private"&&["назад","/start"].includes(cmd)){
+ const life=await db.prepare("SELECT * FROM daily_life WHERE id=?").bind(id).first();
+ const hints=[];
+ if(life.food<=40)hints.push("Купи продукты");
+ if(life.water<=40)hints.push("Выпей воды");
+ if(life.energy<=40)hints.push("Отдохни дома");
+ if(p.money<500)hints.push("Загляни в раздел Заработок");
+ await send("🏙 Между панельками\n\n👤 "+name+" · уровень "+(1+Math.floor(p.xp/100))+"\n💸 Наличные: "+rub(p.money)+"\n\n🍔 Сытость: "+life.food+"%\n💧 Вода: "+life.water+"%\n⚡ Энергия: "+life.energy+"%\n🧼 Гигиена: "+life.hygiene+"%\n🙂 Настроение: "+life.mood+"%"+(hints.length?"\n\nСовет: "+hints.join("; "):""),mainKeyboard);
+ return new Response("OK");
+}
 const lifeActions={"купить продукты":[100,40,0,0,0,5,0],"выпить воду":[20,0,60,0,0,0,0],"поесть в кафе":[250,70,30,0,0,20,0],"поесть в ресторане":[600,100,60,0,0,40,0],"отдохнуть дома":[0,0,0,p.home==="комната у бабушки"?35:60,0,10,0],"принять душ":[0,0,0,0,70,5,0],"тренировка в зале":[150,0,0,-15,0,10,1]};
 if(m.chat.type==="private"&&(["образ жизни","продукты","кафе","спортзал","отдых"].includes(cmd)||Object.hasOwn(lifeActions,cmd))){
 let msg="";
