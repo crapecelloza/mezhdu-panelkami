@@ -7,10 +7,11 @@ const goods=[["наушники",600],["кроссовки",1200],["телефо
 const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
 const icons={"персонаж":"👤","город":"🏙","имущество":"🏠","финансы":"💰","общение":"🤝","настройки":"⚙️","мой персонаж":"👤","паспорт":"📕","самочувствие":"❤️","еда":"🍲","сон":"🛏","карта":"🗺","где я":"📍","заработок":"💼","профессии":"📋","движ":"🎲","развернуться":"↩️","отменить маршрут":"🛑","хата":"🏠","гараж":"🚗","барахолка":"🛒","карман":"💵","банк":"🏦","бизнес":"🏪","бонус":"🎁","соседи":"👥","топ":"🏆","рейтинг уважения":"⭐","рейтинг состояния":"💎","об игре":"ℹ️","помощь":"❓","назад":"⬅️"};
 const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
-const mainKeyboard={keyboard:[["💼 заработок","🛍 магазин"],["💰 финансы","👤 персонаж"],["🎮 досуг","🤝 общение"]],resize_keyboard:true};
-const menus={"магазин":[["🛒 барахолка","🚗 гараж"],["🏠 хата","🎒 инвентарь"],["💎 роскошь","🛡 оружие"]],"финансы":[["🏪 бизнес","🏦 банк"],["📈 инвестиции","💳 кредит"],["🏢 недвижимость","🔑 аренда"],["🏭 компании","👑 корпорация"]],"персонаж":[["👤 мой персонаж","📕 паспорт"],["📋 задания","🏅 достижения"],["📁 документы","🏛 госслужбы"],["🎓 образование","💼 карьера"],["🎁 бонус","📊 статистика"],["❓ помощь"]],"досуг":[["🏁 гонки","🎮 развлечения"],["💎 коллекция","🎲 события"],["✈️ путешествия","🌍 зарубежный бизнес"]],"общение":[["🤝 семьи","🔨 рынок"],["🏆 топ","🏅 неделя"],["💰 капитал"]]};
-const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ назад"]],resize_keyboard:true}:mainKeyboard;
-const actionKeys=(rows,back="назад")=>({keyboard:[...rows,["⬅️ "+back]],resize_keyboard:true});
+const mainKeyboard={keyboard:[["💼 Заработок","🛍 Магазин"],["💰 Финансы","👤 Персонаж"],["🎮 Досуг","🤝 Общение"]],resize_keyboard:true};
+const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"]]};
+const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ Назад"]],resize_keyboard:true}:mainKeyboard;
+const actionKeys=(rows,back="назад")=>({keyboard:[...rows.filter(row=>row.length),["⬅️ "+back]],resize_keyboard:true});
+const formatMessage=value=>String(value??"").replace(/\r\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
@@ -42,7 +43,7 @@ await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
 if(!once.meta.changes)return new Response("OK");
 let keyboard=mainKeyboard;
-const send=async(text,reply_markup)=>{const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup})});if(!res.ok)console.error("Telegram API error",res.status);};
+const send=async(text,reply_markup)=>{const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text:formatMessage(text),reply_markup})});if(!res.ok)console.error("Telegram API error",res.status);};
 let passport=await db.prepare("SELECT * FROM passports WHERE id=?").bind(id).first();
 if(!passport){
 if(m.chat.type!=="private"){if(cmd==="/start")await send("получи игровой паспорт в личном чате с ботом.");return new Response("OK");}
@@ -393,7 +394,7 @@ case "/biz1":case "/biz2":case "/biz3":{const k=Number(cmd.slice(-1))-1,v=busine
 case "/collect":{const b=await db.prepare("SELECT * FROM business WHERE id=?").bind(id).first();const days=b?Math.min(7,Math.floor((now-b.claimed)/86400)):0;if(!days){text="доход пока не накопился";break;}const upgrade=await db.prepare("SELECT upgraded FROM economy2 WHERE id=?").bind(id).first();const pay=Math.floor(days*businesses[b.kind][2]*(upgrade?.upgraded?1.2:1));const a=await db.batch([db.prepare("UPDATE business SET claimed=? WHERE id=? AND claimed=?").bind(b.claimed+days*86400,id,b.claimed),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(pay,id)]);text=a[0].meta.changes?"доход: "+rub(pay):"доход уже забран";break;}
 case "/buy1":case "/buy2":case "/buy3":case "/sell1":case "/sell2":case "/sell3":{const k=Number(cmd.slice(-1))-1,price=quote(k,Math.floor(now/86400)),buy=cmd.startsWith("/buy");if(buy){const a=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=?").bind(price,id,price),db.prepare("INSERT INTO goods(id,kind,qty) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,kind) DO UPDATE SET qty=qty+1").bind(id,k)]);text=a[0].meta.changes?"куплено: "+goods[k][0]:"не хватает денег";}else{const a=await db.batch([db.prepare("UPDATE goods SET qty=qty-1 WHERE id=? AND kind=? AND qty>0").bind(id,k),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(Math.floor(price*0.9),id)]);text=a[0].meta.changes?"продано: "+goods[k][0]:"нет такого товара";}break;}
 
-case "/start":case "мой персонаж":text="🏙 между панельками\n\n👤 "+name+"\n━━━━━━━━━━━━\n\n💸 на кармане: "+rub(p.money)+"\n⭐ уровень: "+(1+Math.floor(p.xp/100))+"\n👑 статус: "+(p.money>=1000000000?"миллиардер":p.money>=1000000?"миллионер":p.money>=100000?"состоятельный":p.xp>=100?"местный":"новичок")+"\n📈 опыт: "+p.xp+"\n🤝 уважение: "+p.respect+"\n🏠 хата: "+p.home+"\n🚘 транспорт: "+p.car;break;
+case "/start":case "мой персонаж":text="🏙 между панельками\n━━━━━━━━━━━━\n\n👤 "+name+"\n━━━━━━━━━━━━\n\n💸 на кармане: "+rub(p.money)+"\n⭐ уровень: "+(1+Math.floor(p.xp/100))+"\n👑 статус: "+(p.money>=1000000000?"миллиардер":p.money>=1000000?"миллионер":p.money>=100000?"состоятельный":p.xp>=100?"местный":"новичок")+"\n📈 опыт: "+p.xp+"\n🤝 уважение: "+p.respect+"\n🏠 хата: "+p.home+"\n🚘 транспорт: "+p.car;break;
 case "движ":{const n=Math.floor(Math.random()*events.length);const e=[100+(n%6)*80,1+n%5,events[n]+"."];const r=await db.prepare("UPDATE players SET money=money+?,respect=respect+?,xp=xp+5,last_event=? WHERE id=? AND last_event<=?").bind(e[0],e[1],now,id,now-600).run();text=r.meta.changes?e[2]+"\nденьги: +"+rub(e[0])+"\nуважение: +"+e[1]:"во дворе тихо. возвращайся позже.";break;}
 case "бонус":{const r=await db.prepare("UPDATE players SET money=money+1000,last_bonus=? WHERE id=? AND last_bonus<=?").bind(now,id,now-86400).run();text=r.meta.changes?"ежедневный бонус: 1 000 ₽":"бонус уже получен.";break;}
 case "карман":text="💸 наличные: "+rub(p.money)+"\nуважение: "+p.respect+"\nопыт: "+p.xp;break;
@@ -406,7 +407,7 @@ case "топ":{const {results}=await db.prepare("SELECT name,money FROM players 
 case "настройки":text="между панельками · Beta 0.1 (подготовка)\nObsidian Software Works © 2026";break;
 default:if(m.chat.type==="private")await send("Не понял действие. Выбери раздел ниже.",mainKeyboard);return new Response("OK");
 }
-const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup:keyboard})});
+const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text:formatMessage(text),reply_markup:keyboard})});
 if(!res.ok)console.error("Telegram API error",res.status);
 return new Response("OK");
 }catch(e){console.error(e.message);return new Response("Error",{status:500});}
