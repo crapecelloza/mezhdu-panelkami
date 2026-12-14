@@ -11,6 +11,7 @@ const mainKeyboard={keyboard:[["💼 Заработок","🛍 Магазин"],
 const menus={"магазин":[["🛒 Барахолка","🚗 Гараж"],["🏠 Хата","🎒 Инвентарь"],["💎 Роскошь","🛡 Оружие"]],"финансы":[["🏪 Бизнес","🏦 Банк"],["📈 Инвестиции","💳 Кредит"],["🏢 Недвижимость","🔑 Аренда"],["🏭 Компании","👑 Корпорация"]],"персонаж":[["👤 Мой персонаж","📕 Паспорт"],["📋 Задания","🏅 Достижения"],["📁 Документы","🏛 Госслужбы"],["🎓 Образование","💼 Карьера"],["🎁 Бонус","📊 Статистика"],["❓ Помощь","🐞 Сообщить об ошибке"],["📅 Активность","❤️ Здоровье"],["🏙 Образ жизни"]],"досуг":[["🏁 Гонки","🎮 Развлечения"],["💎 Коллекция","🎲 События"],["✈️ Путешествия","🌍 Зарубежный бизнес"]],"общение":[["🤝 Семьи","🔨 Рынок"],["🏆 Топ","🏅 Неделя"],["💰 Капитал"],["🤝 Пригласить друга"]]};
 const menuKeyboard=k=>menus[k]?{keyboard:[...menus[k],["⬅️ Назад"]],resize_keyboard:true}:mainKeyboard;
 const actionKeys=(rows,back="назад")=>({keyboard:[...rows.filter(row=>row.length),["⬅️ "+back]],resize_keyboard:true});
+const normalizeCommand=value=>value.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1");
 const formatMessage=value=>String(value??"").replace(/\r\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
@@ -42,7 +43,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS life_progress(id INTEGER PRIMARY KE
 await db.prepare("CREATE TABLE IF NOT EXISTS foreign_business(id INTEGER,kind INTEGER,claimed INTEGER NOT NULL,PRIMARY KEY(id,kind))").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS living_events(id INTEGER PRIMARY KEY,next INTEGER NOT NULL,scene INTEGER DEFAULT -1,actor INTEGER DEFAULT 0,place INTEGER DEFAULT 0,amount INTEGER DEFAULT 0,nonce INTEGER DEFAULT 0)").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS range_training(id INTEGER PRIMARY KEY,last INTEGER DEFAULT 0,sessions INTEGER DEFAULT 0,score INTEGER DEFAULT 0)").run();
-const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
+const id=m.from.id;let cmd=normalizeCommand(m.text),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
 if(!once.meta.changes)return new Response("OK");
@@ -76,7 +77,7 @@ if(cmd==="помощь"){await send("выбирай разделы меню. п�
 if(cmd==="об игре")cmd="настройки";
 if(cmd==="рейтинг уважения")cmd="/respect";
 if(cmd==="рейтинг состояния")cmd="/wealth";
-for(const [section,rows] of Object.entries(menus)){if(rows.flat().includes(cmd)){keyboard=menuKeyboard(section);break;}}
+for(const [section,rows] of Object.entries(menus)){if(rows.flat().some(label=>normalizeCommand(label)===cmd)){keyboard=menuKeyboard(section);break;}}
 if(/^\/go[1-6]$/.test(cmd)||["/back","/cancel"].includes(cmd))keyboard=menuKeyboard("город");
 if(["/respect","/wealth"].includes(cmd)||/^\/(pay|player) /.test(cmd))keyboard=menuKeyboard("общение");
 if(/^\/(auto[1-6]|home[1-5]|buy[1-3]|sell[1-3]|bike|car|room|sellhome|sellcar)$/.test(cmd))keyboard=menuKeyboard("имущество");
