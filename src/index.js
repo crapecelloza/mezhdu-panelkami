@@ -104,7 +104,7 @@ await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub
 let text;
 if(["документы","оружие","события","случайное событие"].includes(cmd)||/^(оформить документ|купить оружие) [1-6]$/.test(cmd)){
 const docs=[["ИНН",0],["СНИЛС",0],["водительское удостоверение",3000],["медицинский полис",0],["загранпаспорт",5000],["игровая оружейная лицензия",10000]];
-const weapons=[["спортивный лук",2500],["игровой пистолет",15000],["игровой револьвер",25000],["игровое ружьё",45000],["игровой карабин",80000],["коллекционный меч",120000]];
+const weapons=[["Bear Cruzer G2",2500],["ПМ (Макаров)",15000],["Smith & Wesson Model 29",25000],["ИЖ-27",45000],["Сайга",80000],["АК-74",120000]];
 const {results:d}=await db.prepare("SELECT kind FROM documents WHERE id=?").bind(id).all();
 if(cmd==="документы"){keyboard=actionKeys([["Паспорт"],...docs.filter((v,i)=>!d.some(x=>x.kind===i)).map(v=>["Оформить документ "+(docs.indexOf(v)+1)])],"к персонажу");text="📁 Игровые документы\n\n✅ Паспорт МП-"+String(passport.number).padStart(6,"0")+"\n"+docs.map((v,i)=>(d.some(x=>x.kind===i)?"✅ ":"▫️ ")+(i+1)+". "+v[0]+" · "+rub(v[1])).join("\n")+"\nВсе документы вымышленные.";}
 else if(cmd.startsWith("оформить документ ")){const k=Number(cmd.slice(-1))-1,v=docs[k];const [a]=await db.batch([db.prepare("INSERT OR IGNORE INTO documents(id,kind,issued) SELECT id,?,? FROM players WHERE id=? AND money>=?").bind(k,now,id,v[1]),db.prepare("UPDATE players SET money=money-? WHERE id=? AND changes()=1").bind(v[1],id)]);text=a.meta.changes?"✅ Оформлено: "+v[0]:"Документ уже есть или не хватает денег.";keyboard=actionKeys([["Документы"]],"к персонажу");}
