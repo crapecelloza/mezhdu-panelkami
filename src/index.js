@@ -85,6 +85,16 @@ const t={place:nowPlace,destination:null};
 const w={food:100,energy:100,health:100,sleep_until:0};
 const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
+await db.prepare("CREATE TABLE IF NOT EXISTS appeals(id INTEGER PRIMARY KEY,amount INTEGER NOT NULL,ready INTEGER NOT NULL,lawyer INTEGER DEFAULT 0)").run();
+if(m.chat.type==="private"&&["обжаловать штраф","нанять адвоката","решение суда"].includes(cmd)){
+const c=await db.prepare("SELECT fine FROM civic WHERE id=?").bind(id).first();
+const a=await db.prepare("SELECT * FROM appeals WHERE id=?").bind(id).first();
+let msg;
+if(cmd==="обжаловать штраф"){if(a)msg="Жалоба уже рассматривается.";else if(!c?.fine)msg="Нет штрафов для обжалования.";else{await db.prepare("INSERT OR IGNORE INTO appeals(id,amount,ready) VALUES (?,?,?)").bind(id,c.fine,now+600).run();msg="Жалоба принята. Решение через 10 минут.";}}
+else if(cmd==="нанять адвоката"){if(!a||a.lawyer||a.ready<=now)msg="Нет подходящего открытого дела.";else{const [v]=await db.batch([db.prepare("UPDATE appeals SET lawyer=1 WHERE id=? AND lawyer=0 AND ready>? AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=200)").bind(id,now,id),db.prepare("UPDATE players SET money=money-200 WHERE id=? AND changes()=1").bind(id)]);msg=v.meta.changes?"Адвокат назначен. Стоимость 200 ₽.":"Недостаточно денег или дело изменилось.";}}
+else if(!a)msg="Нет жалоб.";else if(a.ready>now)msg="Решение ещё не готово.";else{const success=Math.random()<(a.lawyer ? .65 : .35);const [v]=await db.batch([db.prepare("DELETE FROM appeals WHERE id=? AND ready=?").bind(id,a.ready),db.prepare("UPDATE civic SET fine=MAX(0,fine-?) WHERE id=? AND changes()=1").bind(success?a.amount:0,id)]);msg=!v.meta.changes?"Дело уже рассмотрено.":success?"Суд удовлетворил жалобу. Штраф уменьшен.":"Суд отклонил жалобу.";}
+await send(msg,actionKeys([["Обжаловать штраф","Нанять адвоката"],["Решение суда","Полиция"]],"к госслужбам"));return new Response("OK");}
+
 await db.prepare("CREATE TABLE IF NOT EXISTS incident_cases(id INTEGER,nonce INTEGER,created INTEGER,status INTEGER DEFAULT 0,PRIMARY KEY(id,nonce))").run();
 if(m.chat.type==="private"&&(["мои дела","дать объяснение"].includes(cmd)||/^открыть дело \d+$/.test(cmd))){
 const {results:cases}=await db.prepare("SELECT * FROM incident_cases WHERE id=? ORDER BY created DESC LIMIT 10").bind(id).all();
@@ -226,7 +236,7 @@ if(cmd==="госслужбы"){keyboard=actionKeys([["МФЦ","ГИБДД"],["П
 else if(cmd==="мфц"){keyboard=actionKeys([["Документы"],["Госслужбы"]],"к госслужбам");text="📁 МФЦ\nПаспорт оформлен. Дополнительных документов: "+d.length+"/6.";}
 else if(cmd==="гибдд"){keyboard=actionKeys([["Зарегистрировать авто"],["Документы","Госслужбы"]],"к госслужбам");text="🚔 ГИБДД\nТранспорт: "+p.car+"\nПрава: "+(has(2)?"есть":"нет")+"\nРегистрация: "+(car&&c.registered_car===p.car?"оформлена":"нет")+"\nРегистрация стоит 500 ₽.";}
 else if(cmd==="зарегистрировать авто"){if(!car||!has(2))text="Нужен автомобиль и игровые права.";else{const [a]=await db.batch([db.prepare("UPDATE civic SET registered_car=? WHERE id=? AND registered_car<>? AND EXISTS(SELECT 1 FROM players WHERE id=? AND car=? AND money>=500)").bind(p.car,id,p.car,id,p.car),db.prepare("UPDATE players SET money=money-500 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Автомобиль зарегистрирован.":"Уже зарегистрирован или недостаточно денег.";}}
-else if(cmd==="полиция"){keyboard=actionKeys([["Проверка документов","Оплатить штраф"],["Госслужбы"]],"к госслужбам");text="👮 Полиция\nШтрафы: "+rub(c.fine);}
+else if(cmd==="полиция"){keyboard=actionKeys([["Проверка документов","Оплатить штраф"],["Мои дела","Обжаловать штраф"],["Госслужбы"]],"к госслужбам");text="👮 Полиция\nШтрафы: "+rub(c.fine);}
 else if(cmd==="проверка документов"){const [a]=await db.batch([db.prepare("UPDATE civic SET inspection=?,fine=fine+? WHERE id=? AND inspection<=?").bind(now,car&&c.registered_car!==p.car?500:0,id,now-86400)]);text=a.meta.changes?(car&&c.registered_car!==p.car?"Игровой штраф 500 ₽ за отсутствие регистрации.":"Документы проверены. Нарушений нет."):"Проверка доступна раз в сутки.";}
 else if(cmd==="оплатить штраф"){const [a]=await db.batch([db.prepare("UPDATE players SET money=money-? WHERE id=? AND money>=? AND ?>0 AND EXISTS(SELECT 1 FROM civic WHERE id=? AND fine=?)").bind(c.fine,id,c.fine,c.fine,id,c.fine),db.prepare("UPDATE civic SET fine=0 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Штраф оплачен.":"Нет штрафа или недостаточно денег.";}
 else if(cmd==="налоговая"){text="🏢 Налоговая\nИНН: "+(has(0)?"оформлен":"не оформлен")+"\nНалоги пока не начисляются.";keyboard=actionKeys([["Документы","Госслужбы"]],"к госслужбам");}
