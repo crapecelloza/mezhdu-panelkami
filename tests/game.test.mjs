@@ -138,3 +138,23 @@ test('help button and guide aliases show complete guide and preserve character m
  assert.ok(lastKeyboard().flat().includes('👤 Персонаж'));
  assert.equal(player(1).money,1500);
 });
+
+
+test('phone menu reflects owned devices, resale and player isolation',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ await send(2,'Иван Петров');
+ assert.match(await send(1,'📱 Телефон'),/нет телефона/);
+ assert.ok(lastKeyboard().flat().includes('🛒 Барахолка'));
+ sqlite.exec('UPDATE players SET money=100000 WHERE id=1');
+ await send(1,'Купить товар телефон');
+ const balance=player(1).money;
+ assert.match(await send(1,'/phone'),/телефон × 1/);
+ assert.ok(lastKeyboard().flat().includes('🏦 Банк'));
+ assert.equal(player(1).money,balance);
+ assert.match(await send(2,'/phone'),/нет телефона/);
+ await send(1,'Продать товар телефон');
+ assert.match(await send(1,'/phone'),/нет телефона/);
+ await send(1,'⬅️ к персонажу');
+ assert.ok(lastKeyboard().flat().includes('📱 Телефон'));
+});
