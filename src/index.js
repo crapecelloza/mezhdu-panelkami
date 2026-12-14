@@ -35,6 +35,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS civic(id INTEGER PRIMARY KEY,insura
 await db.prepare("CREATE TABLE IF NOT EXISTS civic_extra(id INTEGER PRIMARY KEY,school INTEGER DEFAULT 0,military INTEGER DEFAULT 0,benefit INTEGER DEFAULT 0,service INTEGER DEFAULT 0)").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS life_progress(id INTEGER PRIMARY KEY,education INTEGER DEFAULT 0,career INTEGER DEFAULT 0,trip INTEGER DEFAULT 0,destination INTEGER DEFAULT -1)").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS foreign_business(id INTEGER,kind INTEGER,claimed INTEGER NOT NULL,PRIMARY KEY(id,kind))").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS living_events(id INTEGER PRIMARY KEY,next INTEGER NOT NULL,scene INTEGER DEFAULT -1,actor INTEGER DEFAULT 0,place INTEGER DEFAULT 0,amount INTEGER DEFAULT 0,nonce INTEGER DEFAULT 0)").run();
 const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
@@ -83,6 +84,41 @@ const t={place:nowPlace,destination:null};
 const w={food:100,energy:100,health:100,sleep_until:0};
 const remaining=n=>Math.floor(n/60)+" мин "+n%60+" сек";
 const rub=n=>Number(n).toLocaleString("ru-RU")+" ₽";
+if(m.chat.type==="private"){
+const scenes=[
+["просит помочь с переездом","Помочь бесплатно","Договориться об оплате","Отказаться",0,2],
+["предлагает купить ненужную вещь","Купить и подарить","Поторговаться","Отказаться",-1,1],
+["приглашает на субботник","Помочь","Внести деньги на материалы","Пройти мимо",0,2],
+["предлагает срочную подработку","Согласиться","Попросить больше","Отказаться",1,0],
+["потерял кошелёк","Помочь искать","Помочь деньгами","Не вмешиваться",0,3],
+["организует дворовый праздник","Помочь с организацией","Поддержать деньгами","Отказаться",0,2],
+["просит доставить посылку","Доставить бесплатно","Договориться об оплате","Отказаться",0,1],
+["предлагает совместный проект","Вложить деньги","Помочь своим временем","Отказаться",-1,2],
+["собирает помощь для приюта","Пожертвовать","Помочь бесплатно","Отказаться",-1,3],
+["предлагает заказ на уборку","Выполнить","Попросить больше","Отказаться",1,0],
+["просит помочь с ремонтом мебели","Помочь","Взять плату","Отказаться",0,2],
+["приглашает на местный конкурс","Участвовать","Поддержать участников","Отказаться",1,1],
+["предлагает доставку продуктов","Выполнить заказ","Доставить бесплатно","Отказаться",1,1],
+["просит помочь найти потерянные ключи","Помочь","Предложить помощь за плату","Отказаться",0,2],
+["предлагает заказ на сборку мебели","Выполнить","Попросить больше","Отказаться",1,0],
+["приглашает на благотворительную ярмарку","Помочь","Пожертвовать деньги","Отказаться",0,3],
+["предлагает расклеить объявления","Выполнить заказ","Попросить больше","Отказаться",1,0],
+["просит помочь с покупками","Помочь бесплатно","Взять плату","Отказаться",0,2],
+["предлагает участие в фотоконкурсе","Участвовать","Помочь организатору","Отказаться",1,1],
+["просит помочь с уборкой двора","Помочь","Внести деньги на инвентарь","Отказаться",0,2]
+];
+const actors=["Сосед","Знакомый","Местный житель","Представитель дворового сообщества","Старый приятель","Новый знакомый"];
+const locations=["у подъезда","во дворе","у магазина","на остановке","в сквере"];
+const roll=n=>Math.floor(Math.random()*n),delay=()=>900+roll(2701);
+await db.prepare("INSERT OR IGNORE INTO living_events(id,next) VALUES (?,?)").bind(id,now+delay()).run();
+let e=await db.prepare("SELECT * FROM living_events WHERE id=?").bind(id).first();
+const renderEvent=async()=>{const v=scenes[e.scene];await send("🎲 Неожиданное событие\n\n"+actors[e.actor]+" "+locations[e.place]+" "+v[0]+".\n\n"+v.slice(1,4).map((x,i)=>(i+1)+". "+x).join("\n")+"\n\nСумма предложения: "+rub(e.amount),actionKeys([["Решение "+e.nonce+" 1"],["Решение "+e.nonce+" 2"],["Решение "+e.nonce+" 3"]],"в досуг"));};
+if(/^решение \d+ [1-3]$/.test(cmd)){const [,nonce,choice]=cmd.split(" "),k=Number(choice)-1;if(e.scene<0||Number(nonce)!==e.nonce){await send("Это событие уже закрыто.",mainKeyboard);return new Response("OK");}const v=scenes[e.scene],label=v[k+1];let money=0,respect=0;if(k===0){money=v[4]*e.amount;respect=v[5];}else if(k===1){if(/плату|оплат|больше/.test(label))money=roll(2)?Math.floor(e.amount*1.5):0;else if(/деньги|пожертвовать|внести/.test(label))money=-e.amount;respect=1;}
+const [a]=await db.batch([db.prepare("UPDATE living_events SET scene=-1,next=? WHERE id=? AND scene>=0 AND nonce=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=?)").bind(now+delay(),id,e.nonce,id,Math.max(0,-money)),db.prepare("UPDATE players SET money=money+?,respect=respect+?,xp=xp+? WHERE id=? AND changes()=1").bind(money,respect,k===2?0:5,id)]);await send(a.meta.changes?"Выбор: "+label+"\nДеньги: "+rub(money)+"\nУважение: +"+respect:"Недостаточно денег или событие уже закрыто.",a.meta.changes?mainKeyboard:actionKeys([["Решение "+e.nonce+" 1"],["Решение "+e.nonce+" 2"],["Решение "+e.nonce+" 3"]],"в досуг"));return new Response("OK");}
+if(e.scene<0&&e.next<=now){const a=await db.prepare("UPDATE living_events SET scene=?,actor=?,place=?,amount=?,nonce=nonce+1 WHERE id=? AND scene=-1 AND next<=?").bind(roll(scenes.length),roll(actors.length),roll(locations.length),100+roll(10)*100,id,now).run();if(a.meta.changes){e=await db.prepare("SELECT * FROM living_events WHERE id=?").bind(id).first();await renderEvent();return new Response("OK");}}
+if(cmd==="события"||cmd==="случайное событие"){if(e.scene>=0)await renderEvent();else await send("🎲 Сейчас спокойно. Новое событие появится неожиданно во время игры.",actionKeys([],"в досуг"));return new Response("OK");}
+}
+
 if(cmd==="банк"||cmd==="/bank"||cmd==="/openbank"||/^\/(deposit|withdraw|save) \d+$/.test(cmd)||cmd==="/redeem"){
 if(m.chat.type!=="private"){await send("банковские операции доступны в личном чате.",keyboard);return new Response("OK");}
 let bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();
