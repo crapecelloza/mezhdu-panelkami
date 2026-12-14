@@ -212,11 +212,26 @@ if(cmd.startsWith("/deposit ")){const a=await db.batch([db.prepare("UPDATE playe
 else if(cmd.startsWith("/withdraw ")){const a=await db.batch([db.prepare("UPDATE bank_accounts SET balance=balance-? WHERE id=? AND balance>=?").bind(amount,id,amount),db.prepare("UPDATE players SET money=money+? WHERE id=? AND changes()=1").bind(amount,id)]);result=!!a[0].meta.changes;}
 else if(amount>=1000){const a=await db.prepare("UPDATE bank_accounts SET balance=balance-?,deposit=?,maturity=? WHERE id=? AND balance>=? AND deposit=0").bind(amount,amount,now+86400,id,amount).run();result=!!a.meta.changes;}}
 bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();await send((result?"✅ Операция выполнена.":"❌ Операция недоступна: проверь баланс, срок и условия вклада.")+"\n\n"+bankText(),bankKeys());return new Response("OK");}
+await db.prepare("CREATE TABLE IF NOT EXISTS chosen_jobs(id INTEGER PRIMARY KEY,job INTEGER NOT NULL DEFAULT 0,shifts INTEGER DEFAULT 0)").run();
+if(m.chat.type==="private"&&(["вакансии","моя работа","уволиться"].includes(cmd)||/^устроиться [1-9]$|^устроиться 1[0-5]$/.test(cmd))){
+const j=await db.prepare("SELECT * FROM chosen_jobs WHERE id=?").bind(id).first();
+const docs=(await db.prepare("SELECT kind FROM documents WHERE id=?").bind(id).all()).results;
+const allowed=k=>p.xp>=k*100&&(k<6||docs.some(v=>v.kind===1))&&(k!==7||docs.some(v=>v.kind===2))&&(k<12||docs.some(v=>v.kind===7));
+let msg,keys=actionKeys([["Вакансии","Моя работа"],["Уволиться"]],"назад");
+if(cmd==="вакансии"){msg="📋 Вакансии\n\n"+jobs.map((v,k)=>(allowed(k)?"✅ ":"🔒 ")+(k+1)+". "+v+" — "+rub(350+k*140)+" / действие · уровень "+(k+1)).join("\n")+"\nС 7 уровня нужен СНИЛС, водителю права, с 13 уровня диплом.";keys=actionKeys([...jobs.map((v,k)=>allowed(k)?["Устроиться "+(k+1)]:[]),["Моя работа"]],"назад");}
+else if(cmd==="моя работа"){msg="💼 Работа: "+(j?.job===-1?"без работы":jobs[j?.job??0])+"\nВыполнено действий: "+(j?.shifts||0);}
+else if(cmd==="уволиться"){await db.prepare("INSERT INTO chosen_jobs(id,job) VALUES (?,-1) ON CONFLICT(id) DO UPDATE SET job=-1").bind(id).run();msg="Ты уволился. Выбери новую вакансию.";}
+else{const k=Number(cmd.split(" ")[1])-1;if(!allowed(k))msg="Не выполнены требования вакансии.";else{await db.prepare("INSERT INTO chosen_jobs(id,job) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET job=excluded.job").bind(id,k).run();msg="Ты устроился: "+jobs[k];}}
+await send(msg,keys);return new Response("OK");}
 if(cmd==="заработок"||cmd==="/salary"){
 const e=await db.prepare("SELECT * FROM employment WHERE id=?").bind(id).first();
 if(e?.finish){if(e.finish>now){await send("⏳ старая смена ещё идёт: "+remaining(e.finish-now),keyboard);return new Response("OK");}const a=await db.batch([db.prepare("UPDATE employment SET finish=0,started=0,shifts=shifts+1 WHERE id=? AND finish=?").bind(id,e.finish),db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND changes()=1").bind(350+e.job*140,now,id)]);await send(a[0].meta.changes?"💵 зарплата получена.":"зарплата уже получена.",keyboard);return new Response("OK");}
-const rank=Math.min(jobs.length-1,Math.floor(p.xp/100)),pay=350+rank*140;
-const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
+await db.prepare("INSERT OR IGNORE INTO chosen_jobs(id,job) VALUES (?,0)").bind(id).run();
+const chosen=await db.prepare("SELECT * FROM chosen_jobs WHERE id=?").bind(id).first();
+if(chosen.job<0){await send("Ты без работы. Выбери вакансию.",actionKeys([["Вакансии"]],"назад"));return new Response("OK");}
+const rank=chosen.job,pay=350+rank*140;
+keyboard=actionKeys([["Заработок"],["Вакансии","Моя работа"]],"назад");
+const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("UPDATE chosen_jobs SET shifts=shifts+1 WHERE id=? AND changes()=1").bind(id),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
 await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub(pay)+"\n⭐ опыт +10":"⏳ следующая подработка через "+remaining(Math.max(0,p.last_work+300-now)),keyboard);return new Response("OK");}
 let text;
 if(["арсенал","тир"].includes(cmd)||/^(осмотреть оружие|тренировка) [1-6]$/.test(cmd)){
