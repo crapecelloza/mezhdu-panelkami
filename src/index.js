@@ -32,6 +32,7 @@ await db.prepare("CREATE TABLE IF NOT EXISTS home_confirm(id INTEGER PRIMARY KEY
 await db.prepare("CREATE TABLE IF NOT EXISTS trade_stats(id INTEGER PRIMARY KEY,spent INTEGER DEFAULT 0,earned INTEGER DEFAULT 0)").run();
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS documents(id INTEGER,kind INTEGER,issued INTEGER,PRIMARY KEY(id,kind))"),db.prepare("CREATE TABLE IF NOT EXISTS game_weapons(id INTEGER,kind INTEGER,PRIMARY KEY(id,kind))")]);
 await db.prepare("CREATE TABLE IF NOT EXISTS civic(id INTEGER PRIMARY KEY,insurance INTEGER DEFAULT 0,checkup INTEGER DEFAULT 0,registered_car TEXT DEFAULT '',fine INTEGER DEFAULT 0,inspection INTEGER DEFAULT 0)").run();
+await db.prepare("CREATE TABLE IF NOT EXISTS civic_extra(id INTEGER PRIMARY KEY,school INTEGER DEFAULT 0,military INTEGER DEFAULT 0,benefit INTEGER DEFAULT 0,service INTEGER DEFAULT 0)").run();
 const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
@@ -103,6 +104,20 @@ const rank=Math.min(jobs.length-1,Math.floor(p.xp/100)),pay=350+rank*140;
 const [a]=await db.batch([db.prepare("UPDATE players SET money=money+?,xp=xp+10,last_work=? WHERE id=? AND last_work<=?").bind(pay,now,id,now-300),db.prepare("INSERT INTO daily_tasks(id,day,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,day) DO UPDATE SET works=works+1").bind(id,Math.floor(now/86400)),db.prepare("INSERT INTO weekly_work(id,week,works) SELECT ?,?,1 WHERE changes()=1 ON CONFLICT(id,week) DO UPDATE SET works=works+1").bind(id,Math.floor((now+259200)/604800))]);
 await send(a.meta.changes?"💼 "+jobs[rank]+"\n💵 заработано: "+rub(pay)+"\n⭐ опыт +10":"⏳ следующая подработка через "+remaining(Math.max(0,p.last_work+300-now)),keyboard);return new Response("OK");}
 let text;
+if(["автошкола","военкомат","суд","центр занятости","пенсионный фонд","пройти обучение","встать на учёт","получить пособие","госработа"].includes(cmd)){
+await db.prepare("INSERT OR IGNORE INTO civic_extra(id) VALUES (?)").bind(id).run();
+const e=await db.prepare("SELECT * FROM civic_extra WHERE id=?").bind(id).first();
+keyboard=actionKeys([["Госслужбы"]],"к персонажу");
+if(cmd==="автошкола"){keyboard=actionKeys([["Пройти обучение"],["Госслужбы"]],"к персонажу");text="🚘 Автошкола\n"+(e.school?"Обучение пройдено":"Обучение: 2000 ₽, +20 опыта. Права оформляются отдельно в МФЦ.");}
+else if(cmd==="пройти обучение"){const [a]=await db.batch([db.prepare("UPDATE civic_extra SET school=1 WHERE id=? AND school=0 AND EXISTS(SELECT 1 FROM players WHERE id=? AND money>=2000)").bind(id,id),db.prepare("UPDATE players SET money=money-2000,xp=xp+20 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Обучение пройдено. +20 опыта.":"Уже обучен или недостаточно денег.";}
+else if(cmd==="военкомат"){keyboard=actionKeys([["Встать на учёт"],["Госслужбы"]],"к персонажу");text="📋 Военкомат\n"+(e.military?"Игровой учёт оформлен":"Добровольное оформление игрового учёта бесплатно.");}
+else if(cmd==="встать на учёт"){await db.prepare("UPDATE civic_extra SET military=1 WHERE id=?").bind(id).run();text="Игровой учёт оформлен.";}
+else if(cmd==="суд"){const c=await db.prepare("SELECT fine FROM civic WHERE id=?").bind(id).first();keyboard=actionKeys([["Полиция"],["Госслужбы"]],"к персонажу");text="⚖️ Суд района\nНеоплаченные штрафы: "+rub(c?.fine||0)+"\nОплата через полицию. Судебные споры пока недоступны.";}
+else if(cmd==="центр занятости"){keyboard=actionKeys([["Получить пособие","Госработа"],["Госслужбы"]],"к персонажу");text="💼 Центр занятости\nПособие 500 ₽ раз в сутки при наличных менее 5000 ₽. Госработа: 800 ₽ раз в час, требуется 100 опыта.";}
+else if(cmd==="получить пособие"){const [a]=await db.batch([db.prepare("UPDATE civic_extra SET benefit=? WHERE id=? AND benefit<=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND money<5000)").bind(now,id,now-86400,id),db.prepare("UPDATE players SET money=money+500 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Пособие: +500 ₽":"Условия не выполнены или пособие уже получено.";}
+else if(cmd==="госработа"){const [a]=await db.batch([db.prepare("UPDATE civic_extra SET service=? WHERE id=? AND service<=? AND EXISTS(SELECT 1 FROM players WHERE id=? AND xp>=100)").bind(now,id,now-3600,id),db.prepare("UPDATE players SET money=money+800,xp=xp+5 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Муниципальная подработка: +800 ₽, +5 опыта":"Нужно 100 опыта и час после предыдущей госработы.";}
+else text="🏛 Пенсионный фонд\nОпыт: "+p.xp+"\nИгровой стаж: "+Math.floor(p.xp/10)+" условных единиц. Пенсионные выплаты пока не начисляются.";
+await send(text,keyboard);return new Response("OK");}
 if(["госслужбы","мфц","гибдд","полиция","налоговая","поликлиника","страхование","зарегистрировать авто","оформить страховку","пройти осмотр","оплатить штраф","проверка документов"].includes(cmd)){
 await db.prepare("INSERT OR IGNORE INTO civic(id) VALUES (?)").bind(id).run();
 const c=await db.prepare("SELECT * FROM civic WHERE id=?").bind(id).first();
@@ -110,7 +125,7 @@ const {results:d}=await db.prepare("SELECT kind FROM documents WHERE id=?").bind
 const has=k=>d.some(v=>v.kind===k);
 const car=p.car!=="нет"&&p.car!=="велосипед";
 keyboard=actionKeys([["Госслужбы"]],"к персонажу");
-if(cmd==="госслужбы"){keyboard=actionKeys([["МФЦ","ГИБДД"],["Полиция","Налоговая"],["Поликлиника","Страхование"]],"к персонажу");text="🏛 Госслужбы района\n\nВыбери учреждение.";}
+if(cmd==="госслужбы"){keyboard=actionKeys([["МФЦ","ГИБДД"],["Полиция","Налоговая"],["Поликлиника","Страхование"],["Автошкола","Военкомат"],["Суд","Центр занятости"],["Пенсионный фонд"]],"к персонажу");text="🏛 Госслужбы района\n\nВыбери учреждение.";}
 else if(cmd==="мфц"){keyboard=actionKeys([["Документы"],["Госслужбы"]],"к персонажу");text="📁 МФЦ\nПаспорт оформлен. Дополнительных документов: "+d.length+"/6.";}
 else if(cmd==="гибдд"){keyboard=actionKeys([["Зарегистрировать авто"],["Документы","Госслужбы"]],"к персонажу");text="🚔 ГИБДД\nТранспорт: "+p.car+"\nПрава: "+(has(2)?"есть":"нет")+"\nРегистрация: "+(car&&c.registered_car===p.car?"оформлена":"нет")+"\nРегистрация стоит 500 ₽.";}
 else if(cmd==="зарегистрировать авто"){if(!car||!has(2))text="Нужен автомобиль и игровые права.";else{const [a]=await db.batch([db.prepare("UPDATE civic SET registered_car=? WHERE id=? AND registered_car<>? AND EXISTS(SELECT 1 FROM players WHERE id=? AND car=? AND money>=500)").bind(p.car,id,p.car,id,p.car),db.prepare("UPDATE players SET money=money-500 WHERE id=? AND changes()=1").bind(id)]);text=a.meta.changes?"Автомобиль зарегистрирован.":"Уже зарегистрирован или недостаточно денег.";}}
