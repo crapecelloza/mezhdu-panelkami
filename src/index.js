@@ -12,7 +12,19 @@ if(!passport)return json({passport:null});
 await db.prepare("INSERT OR IGNORE INTO travel(id) VALUES (?)").bind(id).run();await db.prepare("INSERT OR IGNORE INTO wellbeing(id,tick) VALUES (?,?)").bind(id,now).run();await db.prepare("UPDATE travel SET place=destination,destination=NULL,arrival=0 WHERE id=? AND destination IS NOT NULL AND arrival<=?").bind(id,now).run();
 const player=await db.prepare("SELECT * FROM players WHERE id=?").bind(id).first(),wellbeing=await db.prepare("SELECT * FROM wellbeing WHERE id=?").bind(id).first(),bank=await db.prepare("SELECT * FROM bank_accounts WHERE id=?").bind(id).first();let travel=await db.prepare("SELECT * FROM travel WHERE id=?").bind(id).first();const names=["дом","работа","барахолка","гараж","центр","двор"],coords=[[0,0],[3,2],[2,1],[1,0],[4,3],[0,1]],origin=coords[names.indexOf(travel.place)],factor=player.car==="нет"?60:player.car==="велосипед"?35:15;const places=names.map((name,i)=>({name,seconds:(Math.abs(origin[0]-coords[i][0])+Math.abs(origin[1]-coords[i][1]))*factor}));
 if(body.action==="go"){const dest=places.find(v=>v.name===body.place);if(!dest||travel.destination||wellbeing.sleep_until>now)return json({error:"Сейчас маршрут недоступен."},409);if(dest.seconds){const arrival=now+dest.seconds;await db.batch([db.prepare("UPDATE travel SET destination=?,arrival=? WHERE id=? AND destination IS NULL AND place=?").bind(dest.name,arrival,id,travel.place),db.prepare("INSERT INTO route_state(id,started,x,y,arrival) SELECT ?,?,?,?,? WHERE changes()=1 ON CONFLICT(id) DO UPDATE SET started=excluded.started,x=excluded.x,y=excluded.y,arrival=excluded.arrival").bind(id,now,origin[0],origin[1],arrival)]);travel=await db.prepare("SELECT * FROM travel WHERE id=?").bind(id).first();}}
-return json({passport,player,wellbeing,bank,travel,places});
+let employment=await db.prepare("SELECT * FROM employment WHERE id=?").bind(id).first();
+let notice="";
+if(["hire","shift","salary","quit"].includes(body.action)){
+if(travel.destination||travel.place!=="работа"||wellbeing.sleep_until>now)return json({error:"Для этого нужно находиться на работе и не спать."},409);
+const j=Number(body.job);
+if(body.action==="hire"){if(!Number.isInteger(j)||j<0||j>=jobs.length||player.xp<j*100)return json({error:"Вакансия недоступна."},400);const a=await db.prepare("INSERT OR IGNORE INTO employment(id,job) VALUES (?,?)").bind(id,j).run();notice=a.meta.changes?"Ты принят на работу.":"Ты уже трудоустроен.";}
+else if(!employment)return json({error:"Сначала устройся на работу."},409);
+else if(body.action==="shift"){const a=await db.batch([db.prepare("UPDATE employment SET started=?,finish=? WHERE id=? AND finish=0 AND EXISTS(SELECT 1 FROM wellbeing WHERE id=? AND energy>=15 AND food>=15 AND health>=30)").bind(now,now+300,id,id),db.prepare("UPDATE wellbeing SET energy=energy-10,food=food-5 WHERE id=? AND changes()=1").bind(id)]);notice=a[0].meta.changes?"Смена началась.":"Смена уже идёт или не хватает сил.";}
+else if(body.action==="salary"){const a=await db.batch([db.prepare("UPDATE employment SET finish=0,started=0,shifts=shifts+1 WHERE id=? AND finish=? AND finish>0 AND finish<=?").bind(id,employment.finish,now),db.prepare("UPDATE players SET money=money+?,xp=xp+10 WHERE id=? AND changes()=1").bind(350+employment.job*140,id)]);notice=a[0].meta.changes?"Зарплата получена.":"Нет завершённой смены.";}
+else{const a=await db.prepare("DELETE FROM employment WHERE id=? AND finish=0").bind(id).run();notice=a.meta.changes?"Ты уволился.":"Сначала закончи смену.";}
+employment=await db.prepare("SELECT * FROM employment WHERE id=?").bind(id).first();
+}
+return json({passport,player:await db.prepare("SELECT * FROM players WHERE id=?").bind(id).first(),wellbeing:await db.prepare("SELECT * FROM wellbeing WHERE id=?").bind(id).first(),bank,travel,places,employment,jobs,notice});
 }catch(e){console.error(e.message);return json({error:"Ошибка приложения."},500);}
 }
 const cars=[["велосипед",2000],["ваз-2109",45000],["ваз-2114",85000],["лада приора",180000],["лада гранта",350000],["toyota camry",900000]];
