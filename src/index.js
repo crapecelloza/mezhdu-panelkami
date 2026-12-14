@@ -5,9 +5,11 @@ const events=["помог соседу донести шкаф","нашёл по
 const businesses=[["кофейный автомат",10000,500],["шаурмичная",50000,3000],["автомойка",150000,10000]];
 const goods=[["наушники",600],["кроссовки",1200],["телефон",3000]];
 const quote=(i,day)=>Math.round(goods[i][1]*(0.8+((day*17+i*31)%41)/100));
-const mainKeyboard={keyboard:[["персонаж","город"],["имущество","финансы"],["общение","настройки"]],resize_keyboard:true};
+const icons={"персонаж":"👤","город":"🏙","имущество":"🏠","финансы":"💰","общение":"🤝","настройки":"⚙️","мой персонаж":"👤","паспорт":"📕","самочувствие":"❤️","еда":"🍲","сон":"🛏","карта":"🗺","где я":"📍","заработок":"💼","профессии":"📋","движ":"🎲","развернуться":"↩️","отменить маршрут":"🛑","хата":"🏠","гараж":"🚗","барахолка":"🛒","карман":"💵","банк":"🏦","бизнес":"🏪","бонус":"🎁","соседи":"👥","топ":"🏆","рейтинг уважения":"⭐","рейтинг состояния":"💎","об игре":"ℹ️","помощь":"❓","назад":"⬅️"};
+const decorate=rows=>rows.map(row=>row.map(v=>(icons[v]||"")+" "+v));
+const mainKeyboard={keyboard:decorate([["персонаж","город"],["имущество","финансы"],["общение","настройки"]]),resize_keyboard:true};
 const menus={"персонаж":[["мой персонаж","паспорт"],["самочувствие","еда","сон"]],"город":[["карта","где я"],["заработок","профессии","движ"],["развернуться","отменить маршрут"]],"имущество":[["хата","гараж","барахолка"]],"финансы":[["карман","банк"],["бизнес","бонус"]],"общение":[["соседи","топ"],["рейтинг уважения","рейтинг состояния"]],"настройки":[["об игре","помощь"]]};
-const menuKeyboard=k=>({keyboard:[...menus[k],["назад"]],resize_keyboard:true});
+const menuKeyboard=k=>({keyboard:decorate([...menus[k],["назад"]]),resize_keyboard:true});
 export default {async fetch(req,env){
 if(req.method==="GET")return new Response("Между панельками — online");
 if(req.method!=="POST"||!env.WEBHOOK_SECRET||req.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Forbidden",{status:403});
@@ -16,7 +18,7 @@ const u=await req.json(),m=u.message;
 if(!m?.from||!m.text||m.from.is_bot)return new Response("OK");
 const db=env.DB;
 await db.batch([db.prepare("CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY,name TEXT,money INTEGER DEFAULT 1500,xp INTEGER DEFAULT 0,respect INTEGER DEFAULT 0,home TEXT DEFAULT 'комната у бабушки',car TEXT DEFAULT 'нет',last_work INTEGER DEFAULT 0,last_event INTEGER DEFAULT 0,last_bonus INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS employment (id INTEGER PRIMARY KEY, job INTEGER NOT NULL, started INTEGER DEFAULT 0, finish INTEGER DEFAULT 0, shifts INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS bank_accounts (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0, deposit INTEGER NOT NULL DEFAULT 0, maturity INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS wellbeing (id INTEGER PRIMARY KEY, food INTEGER DEFAULT 100, energy INTEGER DEFAULT 100, health INTEGER DEFAULT 100, tick INTEGER NOT NULL, sleep_until INTEGER DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS route_state (id INTEGER PRIMARY KEY, started INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, arrival INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS travel (id INTEGER PRIMARY KEY, place TEXT NOT NULL DEFAULT 'дом', destination TEXT, arrival INTEGER NOT NULL DEFAULT 0)"),db.prepare("CREATE TABLE IF NOT EXISTS passports (number INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER UNIQUE NOT NULL, fullname TEXT NOT NULL, issued INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS processed (id INTEGER PRIMARY KEY)"),db.prepare("CREATE TABLE IF NOT EXISTS business (id INTEGER PRIMARY KEY,kind INTEGER NOT NULL,claimed INTEGER NOT NULL)"),db.prepare("CREATE TABLE IF NOT EXISTS goods (id INTEGER,kind INTEGER,qty INTEGER DEFAULT 0,PRIMARY KEY(id,kind))")]);
-const id=m.from.id;let cmd=m.text.trim().toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
+const id=m.from.id;let cmd=m.text.trim().replace(/^[^А-Яа-яЁёA-Za-z0-9/]+\s*/u,"").toLowerCase().replace(/^((?:\/)[a-z]+)@\w+$/,"$1"),now=Math.floor(Date.now()/1000);
 await db.prepare("INSERT OR IGNORE INTO players(id,name) VALUES (?,?)").bind(id,"новый житель").run();
 const once=await db.prepare("INSERT OR IGNORE INTO processed VALUES (?)").bind(u.update_id).run();
 if(!once.meta.changes)return new Response("OK");
@@ -62,8 +64,14 @@ const progress=t.destination?Math.max(0,Math.min(1,(now-started)/Math.max(1,t.ar
 const x0=route?.x??origin[0],y0=route?.y??origin[1];
 const x=x0+(target[0]-x0)*progress,y=y0+(target[1]-y0)*progress;
 const duration=dest=>Math.max(1,Math.ceil((Math.abs(x-coords[places.indexOf(dest)][0])+Math.abs(y-coords[places.indexOf(dest)][1]))*factor));
+const labels=["🏠 Дом","💼 Работа","🛒 Барахолка","🚗 Гараж","🏦 Центр","🌳 Двор"];
+const descriptions=["отдых и жильё","вакансии и смены","покупка и продажа вещей","транспорт","банк, бизнес, недвижимость и еда","события и магазин продуктов"];
+const travelKeyboard={keyboard:[["📍 где я"],["🚶 идти домой","🚶 идти на работу"],["🚶 идти на барахолку","🚶 идти в гараж"],["🚶 идти в центр","🚶 идти во двор"],["↩️ развернуться","⬅️ назад"]],resize_keyboard:true};
+const destinations=["идти домой","идти на работу","идти на барахолку","идти в гараж","идти в центр","идти во двор"];
+if(destinations.includes(cmd))cmd="/go"+(destinations.indexOf(cmd)+1);
+if(/^\/go[1-6]$/.test(cmd)||["/back","/cancel","развернуться","отменить маршрут"].includes(cmd))keyboard=travelKeyboard;
 if(cmd==="карта"||cmd==="где я"||cmd==="/map"){
-await send("📍 "+(t.destination?"в пути: "+t.place+" → "+t.destination+"\nосталось: "+remaining(Math.max(0,t.arrival-now))+"\nпройдено: "+Math.floor(progress*100)+"%\nразвернуться: /back\nотменить маршрут: /cancel\nдля смены маршрута выбери новую точку":"ты здесь: "+t.place)+"\n\n"+places.map((v,i)=>v+" — "+(!t.destination&&v===t.place?"здесь":remaining(duration(v)))+" /go"+(i+1)).join("\n"),keyboard);return new Response("OK");}
+await send("🗺 КУДА ПОЙДЁМ?\n\n"+(t.destination?"🚶 В пути: "+t.place+" → "+t.destination+"\n⏳ Осталось: "+remaining(Math.max(0,t.arrival-now))+"\n"+ "▓".repeat(Math.floor(progress*10))+"░".repeat(10-Math.floor(progress*10))+" "+Math.floor(progress*100)+"%":"📍 Ты здесь: "+labels[places.indexOf(t.place)])+"\n\n"+places.map((v,i)=>labels[i]+" · "+(!t.destination&&v===t.place?"ты здесь":remaining(duration(v)))+"\n"+descriptions[i]).join("\n\n")+"\n\nВыбери направление кнопкой ниже.",travelKeyboard);return new Response("OK");}
 if(/^\/go[1-6]$/.test(cmd)||["/back","/cancel","развернуться","отменить маршрут"].includes(cmd)){
 const back=!cmd.startsWith("/go"),dest=back?t.place:places[Number(cmd.slice(-1))-1];
 if((back&&!t.destination)||(!t.destination&&dest===t.place)){await send("ты уже здесь.",keyboard);return new Response("OK");}
@@ -137,7 +145,7 @@ case "гараж":text="🚘 транспорт: "+p.car+"\n\n"+cars.map((v,i)=>
 case "/bike":case "/car":case "/room":case "/auto1":case "/auto2":case "/auto3":case "/auto4":case "/auto5":case "/auto6":case "/home1":case "/home2":case "/home3":case "/home4":case "/home5":{const home=cmd==="/room"||cmd.startsWith("/home"),items=home?homes:cars,field=home?"home":"car",empty=home?"комната у бабушки":"нет",k=cmd==="/bike"||cmd==="/room"?0:cmd==="/car"?1:Number(cmd.slice(-1))-1,v=items[k],old=items.find(x=>x[0]===p[field]),credit=old?Math.floor(old[1]*0.7):0,cost=v[1]-credit;if(p[field]===v[0]){text="у тебя уже есть это имущество";break;}const r=await db.prepare("UPDATE players SET money=money-?, "+field+"=? WHERE id=? AND money>=? AND "+field+"=?").bind(cost,v[0],id,Math.max(0,cost),p[field]).run();text=r.meta.changes?"теперь у тебя: "+v[0]+"\nзачёт старого имущества: "+rub(credit):"не хватает денег или имущество изменилось";break;}
 case "/sellhome":case "/sellcar":{const home=cmd==="/sellhome",field=home?"home":"car",empty=home?"комната у бабушки":"нет",old=(home?homes:cars).find(x=>x[0]===p[field]);if(!old){text="продавать нечего";break;}const pay=Math.floor(old[1]*0.7);const r=await db.prepare("UPDATE players SET money=money+?, "+field+"=? WHERE id=? AND "+field+"=?").bind(pay,empty,id,p[field]).run();text=r.meta.changes?"продано за "+rub(pay):"имущество уже изменилось";break;}
 case "топ":{const {results}=await db.prepare("SELECT name,money FROM players ORDER BY money DESC,id LIMIT 10").all();text="🏆 богатейшие на районе\n\n"+results.map((v,i)=>(i+1)+". "+v.name+" — "+rub(v.money)).join("\n");break;}
-case "настройки":text="между панельками v0.13\nObsidian Software Works © 2026";break;
+case "настройки":text="между панельками v0.14\nObsidian Software Works © 2026";break;
 default:return new Response("OK");
 }
 const res=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:m.chat.id,text,reply_markup:keyboard})});
