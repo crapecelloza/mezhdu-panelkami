@@ -124,3 +124,17 @@ test('hospital and ambulance do not charge or consume service when recovery is a
  assert.equal(sqlite.prepare('SELECT until_at FROM game_health WHERE id=1').get().until_at,shortened);
  assert.equal(sqlite.prepare("SELECT count(*) n FROM medical_services WHERE id=1 AND service='hospital'").get().n,1);
 });
+
+test('help button and guide aliases show complete guide and preserve character menu',async()=>{
+ const {send,lastKeyboard,player}=setup();
+ await send(1,'Артём Соколов');
+ await send(1,'👤 Персонаж');
+ const parent=lastKeyboard();
+ for(const cmd of ['❓ Помощь','/help','/guide','обучение игре']){
+   assert.match(await send(1,cmd),/Как играть/);
+   assert.deepEqual(lastKeyboard(),parent);
+ }
+ await send(1,'⬅️ Назад');
+ assert.ok(lastKeyboard().flat().includes('👤 Персонаж'));
+ assert.equal(player(1).money,1500);
+});
