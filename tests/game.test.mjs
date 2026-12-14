@@ -225,3 +225,31 @@ test('market categories show affordable purchases and only owned sales',async()=
  assert.ok(!lastKeyboard().flat().includes('Продать товар наушники'));
  assert.equal(player(1).money,balance);
 });
+
+
+test('garage pages account for trade-in and never spend on browsing',async()=>{
+ const {send,player,sqlite,lastKeyboard}=setup();
+ await send(1,'Артём Соколов');
+ assert.match(await send(1,'Авто 1'),/не хватает/);
+ assert.ok(!lastKeyboard().flat().some(v=>v.startsWith('Купить авто')));
+ assert.ok(!lastKeyboard().flat().includes('Продать машину'));
+ assert.equal(player(1).money,1500);
+ sqlite.exec("UPDATE players SET car='велосипед',money=43599 WHERE id=1");
+ await send(1,'Авто 1');
+ assert.ok(!lastKeyboard().flat().includes('Купить авто ваз-2109'));
+ assert.ok(!lastKeyboard().flat().includes('Купить авто велосипед'));
+ assert.ok(lastKeyboard().flat().includes('Продать машину'));
+ sqlite.exec('UPDATE players SET money=43600 WHERE id=1');
+ await send(1,'Авто 1');
+ assert.ok(lastKeyboard().flat().includes('Купить авто ваз-2109'));
+ assert.equal(player(1).money,43600);
+ await send(1,'Купить авто ваз-2109');
+ assert.equal(player(1).money,43600);
+ await send(1,'Подтвердить покупку');
+ assert.equal(player(1).money,0);
+ assert.equal(player(1).car,'ваз-2109');
+ assert.match(await send(1,'Авто 1'),/возврат/);
+ assert.ok(lastKeyboard().flat().includes('Купить авто велосипед'));
+ await send(1,'⬅️ к автосалону');
+ assert.ok(lastKeyboard().flat().includes('Авто 6'));
+});
