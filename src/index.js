@@ -70,11 +70,11 @@ const bankMatch=cmd.match(/^(пополнить|снять|вклад) (\d+)$/);
 if(bankMatch)cmd="/"+({пополнить:"deposit",снять:"withdraw",вклад:"save"})[bankMatch[1]]+" "+bankMatch[2];
 if(cmd==="закрыть вклад")cmd="/redeem";
 for(const [prefix,items,code] of [["купить авто ",cars,"auto"],["купить жильё ",homes,"home"],["открыть бизнес ",businesses,"biz"],["купить товар ",goods,"buy"],["продать товар ",goods,"sell"]]){if(cmd.startsWith(prefix)){const k=items.findIndex(v=>v[0]===cmd.slice(prefix.length));if(k>=0)cmd="/"+code+(k+1);}}
-// Leaving a purchase screen cancels its pending confirmation, not owned assets.
-if(m.chat.type==="private"&&["назад","/start","в магазин","магазин","к автосалону","гараж","хата"].includes(cmd)){
+const backTargets={"к полиции":"полиция","к путешествиям":"путешествия","к оружию":"оружие","к документам":"документы","к госслужбам":"госслужбы","к барахолке":"барахолка","к автосалону":"гараж","в магазин":"магазин","в финансы":"финансы","к персонажу":"персонаж","в досуг":"досуг","в общение":"общение"};if(Object.hasOwn(backTargets,cmd))cmd=backTargets[cmd];
+// Resolve navigation aliases before clearing the current player's pending purchases.
+if(m.chat.type==="private"&&(Object.hasOwn(menus,cmd)||["назад","/start","гараж","хата","барахолка","инвентарь","заработок","/salary","помощь","/help","/guide","обучение игре"].includes(cmd))){
  await db.batch([db.prepare("DELETE FROM car_confirm WHERE id=?").bind(id),db.prepare("DELETE FROM home_confirm WHERE id=?").bind(id)]);
 }
-const backTargets={"к полиции":"полиция","к путешествиям":"путешествия","к оружию":"оружие","к документам":"документы","к госслужбам":"госслужбы","к барахолке":"барахолка","к автосалону":"гараж","в магазин":"магазин","в финансы":"финансы","к персонажу":"персонаж","в досуг":"досуг","в общение":"общение"};if(Object.hasOwn(backTargets,cmd))cmd=backTargets[cmd];
 if(cmd==="назад"&&m.chat.type!=="private"){await send("главное меню",mainKeyboard);return new Response("OK");}
 if(Object.hasOwn(menus,cmd)){await send(cmd+" — выбери действие",menuKeyboard(cmd));return new Response("OK");}
 if(m.chat.type==="private"&&["/help","помощь","/guide","обучение игре"].includes(cmd)){await send("📘 Как играть\n\n1. Заработок — получай деньги и опыт.\n2. Магазин — покупай имущество.\n3. Финансы — банк и бизнес.\n4. Персонаж — документы и задания.\n5. Досуг — события и поездки.\n6. Общение — рынок и семьи.\n\nВсе деньги и документы игровые. Для возврата используй кнопку Назад.",menuKeyboard("персонаж"));return new Response("OK");}
