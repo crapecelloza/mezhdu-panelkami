@@ -281,3 +281,31 @@ test('housing catalog shows affordable trade-ins and preserves balance until con
  await send(1,'⬅️ в магазин');
  assert.ok(lastKeyboard().flat().includes('🏠 Хата'));
 });
+
+
+test('leaving purchase screens cancels pending confirmations without affecting another player',async()=>{
+ const {send,player,sqlite}=setup();
+ await send(1,'Артём Соколов');
+ await send(2,'Иван Петров');
+ sqlite.exec('UPDATE players SET money=1000000');
+ const before=player(1);
+ await send(2,'Купить авто велосипед');
+ for(const back of ['⬅️ к автосалону','⬅️ в магазин','⬅️ Назад','/start','Гараж','Хата']){
+   await send(1,'Купить авто велосипед');
+   await send(1,'Купить жильё студия');
+   assert.ok(sqlite.prepare('SELECT * FROM car_confirm WHERE id=1').get());
+   assert.ok(sqlite.prepare('SELECT * FROM home_confirm WHERE id=1').get());
+   await send(1,back);
+   assert.equal(sqlite.prepare('SELECT * FROM car_confirm WHERE id=1').get(),undefined);
+   assert.equal(sqlite.prepare('SELECT * FROM home_confirm WHERE id=1').get(),undefined);
+   assert.match(await send(1,'Подтвердить покупку'),/устарело/);
+   assert.match(await send(1,'Подтвердить жильё'),/устарело/);
+   assert.equal(player(1).money,before.money);
+   assert.equal(player(1).car,before.car);
+   assert.equal(player(1).home,before.home);
+   assert.ok(sqlite.prepare('SELECT * FROM car_confirm WHERE id=2').get());
+ }
+ await send(2,'Подтвердить покупку');
+ assert.equal(player(2).car,'велосипед');
+ assert.equal(player(2).money,998000);
+});
