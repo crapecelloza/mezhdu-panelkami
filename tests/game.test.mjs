@@ -290,7 +290,7 @@ test('leaving purchase screens cancels pending confirmations without affecting a
  sqlite.exec('UPDATE players SET money=1000000');
  const before=player(1);
  await send(2,'Купить авто велосипед');
- for(const back of ['⬅️ к автосалону','⬅️ в магазин','⬅️ Назад','/start','Гараж','Хата']){
+ for(const back of ['⬅️ к автосалону','⬅️ в магазин','⬅️ Назад','/start','Гараж','Хата','💰 Финансы','⬅️ в финансы','👤 Персонаж','⬅️ к персонажу','🎮 Досуг','⬅️ в досуг','🤝 Общение','⬅️ в общение','🛒 Барахолка','⬅️ к барахолке','🎒 Инвентарь','/help']){
    await send(1,'Купить авто велосипед');
    await send(1,'Купить жильё студия');
    assert.ok(sqlite.prepare('SELECT * FROM car_confirm WHERE id=1').get());
@@ -308,4 +308,19 @@ test('leaving purchase screens cancels pending confirmations without affecting a
  await send(2,'Подтвердить покупку');
  assert.equal(player(2).car,'велосипед');
  assert.equal(player(2).money,998000);
+});
+
+test('earning after a purchase prompt invalidates pending car and home purchases',async()=>{
+ const {send,player,sqlite}=setup();
+ await send(1,'Артём Соколов');
+ sqlite.exec('UPDATE players SET money=1000000 WHERE id=1');
+ await send(1,'Купить авто велосипед');
+ await send(1,'Купить жильё студия');
+ await send(1,'💼 Заработок');
+ const balance=player(1).money;
+ assert.equal(sqlite.prepare('SELECT * FROM car_confirm WHERE id=1').get(),undefined);
+ assert.equal(sqlite.prepare('SELECT * FROM home_confirm WHERE id=1').get(),undefined);
+ assert.match(await send(1,'Подтвердить покупку'),/устарело/);
+ assert.match(await send(1,'Подтвердить жильё'),/устарело/);
+ assert.equal(player(1).money,balance);
 });
